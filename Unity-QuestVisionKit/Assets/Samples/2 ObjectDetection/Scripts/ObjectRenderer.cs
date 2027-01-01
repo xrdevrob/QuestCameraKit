@@ -1,25 +1,39 @@
 using System;
 using System.Collections.Generic;
-using UnityEngine;
 using Meta.XR;
+using UnityEngine;
 
 public class ObjectRenderer : MonoBehaviour
 {
     [Header("Camera & Raycast Settings")]
-    [SerializeField] private float mergeThreshold = 0.2f;
-    
+    [SerializeField] private float mergeThreshold = 0.25f;
+    [SerializeField, Range(0.05f, 1f)] private float smoothingFactor = 0.45f;
+
     [Header("Marker Settings")]
     [SerializeField] private GameObject markerPrefab;
-    
+    [SerializeField, Min(0.2f)] private float markerTimeout = 1.5f;
+
     [Header("Label Filtering")]
     [SerializeField] private YOLOv9Labels[] labelFilters;
-    [SerializeField, Range(0f, 1f)] private float minConfidence = 0.15f;
+    [SerializeField, Range(0f, 1f)] private float minConfidence = 0.2f;
 
-    private Camera _mainCamera;
+    private sealed class TrackedMarker
+    {
+        public YOLOv9Labels Label;
+        public MarkerController Controller;
+        public Vector3 Position;
+        public Quaternion Rotation;
+        public Vector3 Scale;
+        public float LastSeenTime;
+    }
+
     private const float ModelInputSize = 640f;
+    private const float MinMarkerDimensionMeters = 0.04f;
+    private const float MaxMarkerDimensionMeters = 3.5f;
+
     private PassthroughCameraAccess _cameraAccess;
     private EnvironmentRaycastManager _envRaycastManager;
-    private readonly Dictionary<string, MarkerController> _activeMarkers = new();
+    private readonly List<TrackedMarker> _trackedMarkers = new();
     private readonly List<MarkerController> _markerPool = new();
 
     private void Awake()
@@ -28,30 +42,30 @@ public class ObjectRenderer : MonoBehaviour
         _envRaycastManager = GetComponent<EnvironmentRaycastManager>() ?? FindAnyObjectByType<EnvironmentRaycastManager>(FindObjectsInactive.Include);
         if (!_cameraAccess || !_envRaycastManager)
         {
-            Debug.LogWarning("[Detection3DRenderer] Passthrough camera or Environment Raycast Manager is not ready.");
-            return;
+            Debug.LogWarning("[ObjectRenderer] PassthroughCameraAccess or EnvironmentRaycastManager is missing.");
         }
-        _mainCamera = Camera.main;
     }
-    
-    public void RenderDetections(Unity.InferenceEngine.Tensor<float> coords, Unity.InferenceEngine.Tensor<int> labelIDs, Unity.InferenceEngine.Tensor<float> confidences = null, Pose? capturePose = null)
+
+    public void RenderDetections(
+        Unity.InferenceEngine.Tensor<float> coords,
+        Unity.InferenceEngine.Tensor<int> labelIDs,
+        Unity.InferenceEngine.Tensor<float> confidences = null,
+        Pose? capturePose = null)
     {
         if (coords == null || labelIDs == null || coords.shape.rank != 2 || coords.shape[1] < 4)
         {
             return;
         }
 
-        if (!_cameraAccess || !_envRaycastManager || !markerPrefab || !_mainCamera)
+        if (!_cameraAccess || !_cameraAccess.IsPlaying || !_envRaycastManager || !EnvironmentRaycastManager.IsSupported || !markerPrefab)
         {
-            Debug.LogWarning("[Detection3DRenderer] Missing dependencies.");
             return;
         }
 
+        var camPose = capturePose ?? _cameraAccess.GetCameraPose();
+        var invCamRot = Quaternion.Inverse(camPose.rotation);
+        var now = Time.time;
         var numDetections = Mathf.Min(coords.shape[0], labelIDs.shape.length);
-        ClearPreviousMarkers();
-
-        var imageWidth = ModelInputSize;
-        var imageHeight = ModelInputSize;
 
         for (var i = 0; i < numDetections; i++)
         {
@@ -60,7 +74,10 @@ public class ObjectRenderer : MonoBehaviour
             var detectedWidth = coords[i, 2];
             var detectedHeight = coords[i, 3];
 
-            var detectedLabel = (YOLOv9Labels)labelIDs[i];
+            var labelId = labelIDs[i];
+            if (!Enum.IsDefined(typeof(YOLOv9Labels), labelId)) continue;
+            var detectedLabel = (YOLOv9Labels)labelId;
+
             if (labelFilters is { Length: > 0 } && !Array.Exists(labelFilters, label => label == detectedLabel)) continue;
             var confidence = GetConfidence(coords, confidences, i);
             if (confidence >= 0f && confidence < minConfidence) continue;
@@ -68,96 +85,168 @@ public class ObjectRenderer : MonoBehaviour
                 !float.IsFinite(detectedWidth) || !float.IsFinite(detectedHeight) ||
                 detectedWidth <= 0f || detectedHeight <= 0f) continue;
 
-            var perX = detectedCenterX / imageWidth;
-            var perY = detectedCenterY / imageHeight;
-            var centerRay = _cameraAccess.ViewportPointToRay(DetectionToViewport(perX, perY), capturePose);
+            // Convert center+size in model-input pixel space (Y-down) to normalized viewport rect (origin bottom-left, Y-up).
+            var x1 = Mathf.Clamp01((detectedCenterX - detectedWidth * 0.5f) / ModelInputSize);
+            var y1 = Mathf.Clamp01((detectedCenterY - detectedHeight * 0.5f) / ModelInputSize);
+            var x2 = Mathf.Clamp01((detectedCenterX + detectedWidth * 0.5f) / ModelInputSize);
+            var y2 = Mathf.Clamp01((detectedCenterY + detectedHeight * 0.5f) / ModelInputSize);
 
+            var viewportRect = new Rect(x1, 1f - y2, Mathf.Max(0.001f, x2 - x1), Mathf.Max(0.001f, y2 - y1));
+
+            // 1. Cast center ray through the captured camera pose to find depth via EnvironmentRaycastManager.
+            var centerRay = _cameraAccess.ViewportPointToRay(viewportRect.center, camPose);
             if (!_envRaycastManager.Raycast(centerRay, out var centerHit))
             {
                 continue;
             }
 
-            var markerWorldPos = centerHit.point;
+            var distance = Vector3.Distance(camPose.position, centerHit.point);
+            if (distance < 0.1f || distance > 12f) continue;
 
-            var u1 = (detectedCenterX - detectedWidth * 0.5f) / imageWidth;
-            var v1 = (detectedCenterY - detectedHeight * 0.5f) / imageHeight;
-            var u2 = (detectedCenterX + detectedWidth * 0.5f) / imageWidth;
-            var v2 = (detectedCenterY + detectedHeight * 0.5f) / imageHeight;
+            // 2. Build a camera-facing plane perpendicular to the camera-to-object axis at the hit depth.
+            //    Avoids skewed/exploded boxes from slanted or invalid depth normals.
+            var worldCenter = centerRay.GetPoint(distance);
+            var viewNormal = (worldCenter - camPose.position).normalized;
+            if (viewNormal.sqrMagnitude < 1e-6f) continue;
+            var plane = new Plane(viewNormal, worldCenter);
 
-            var tlRay = _cameraAccess.ViewportPointToRay(DetectionToViewport(u1, v1), capturePose);
-            var trRay = _cameraAccess.ViewportPointToRay(DetectionToViewport(u2, v1), capturePose);
-            var blRay = _cameraAccess.ViewportPointToRay(DetectionToViewport(u1, v2), capturePose);
-
-            var depth = Vector3.Distance(centerRay.origin, markerWorldPos);
-            var plane = new Plane(centerHit.normal, markerWorldPos);
-            var worldTL = tlRay.GetPoint(plane.Raycast(tlRay, out var tlDistance) ? tlDistance : depth);
-            var worldTR = trRay.GetPoint(plane.Raycast(trRay, out var trDistance) ? trDistance : depth);
-            var worldBL = blRay.GetPoint(plane.Raycast(blRay, out var blDistance) ? blDistance : depth);
-
-            var markerWidth = Vector3.Distance(worldTR, worldTL);
-            var markerHeight = Vector3.Distance(worldBL, worldTL);
-            var markerScale = new Vector3(markerWidth, markerHeight, 1f);
-
-            var surfaceNormal = SampleSurfaceNormal(markerWorldPos, centerHit.normal);
-            var markerRotation = Quaternion.LookRotation(-surfaceNormal, Vector3.up);
-
-            var dictionaryKey = detectedLabel.ToString();
-            var labelWithConfidence = confidence >= 0f
-                ? $"{dictionaryKey} ({confidence * 100f:F0}%)"
-                : dictionaryKey;
-
-            var lookupKey = dictionaryKey;
-            if (_activeMarkers.TryGetValue(lookupKey, out MarkerController existingMarker))
+            // 3. Project viewport min/max corners onto that plane and measure meters in camera-local space.
+            var minRay = _cameraAccess.ViewportPointToRay(viewportRect.min, camPose);
+            var maxRay = _cameraAccess.ViewportPointToRay(viewportRect.max, camPose);
+            if (!plane.Raycast(minRay, out var dMin) || !plane.Raycast(maxRay, out var dMax))
             {
-                if (Vector3.Distance(existingMarker.transform.position, markerWorldPos) < mergeThreshold)
-                {
-                    existingMarker.UpdateMarker(markerWorldPos, markerRotation, markerScale, labelWithConfidence);
-                    continue;
-                }
-                lookupKey = $"{dictionaryKey}_{i}";
+                continue;
             }
 
-            var marker = _markerPool.Find(item => item && !item.gameObject.activeSelf);
-            if (!marker)
-            {
-                var markerGo = Instantiate(markerPrefab);
-                marker = markerGo.GetComponent<MarkerController>();
-                if (!marker)
-                {
-                    Destroy(markerGo);
-                    Debug.LogError("[Detection3DRenderer] Marker prefab needs a MarkerController.");
-                    return;
-                }
-                _markerPool.Add(marker);
-            }
+            var worldMin = minRay.GetPoint(dMin);
+            var worldMax = maxRay.GetPoint(dMax);
+            var minLocal = invCamRot * (worldMin - camPose.position);
+            var maxLocal = invCamRot * (worldMax - camPose.position);
 
-            marker.UpdateMarker(markerWorldPos, markerRotation, markerScale, labelWithConfidence);
-            _activeMarkers[lookupKey] = marker;
+            var widthMeters = Mathf.Clamp(Mathf.Abs(maxLocal.x - minLocal.x), MinMarkerDimensionMeters, MaxMarkerDimensionMeters);
+            var heightMeters = Mathf.Clamp(Mathf.Abs(maxLocal.y - minLocal.y), MinMarkerDimensionMeters, MaxMarkerDimensionMeters);
+            var markerScale = new Vector3(widthMeters, heightMeters, 1f);
+            var markerRotation = Quaternion.LookRotation(viewNormal, Vector3.up);
+
+            var labelText = confidence >= 0f
+                ? $"{detectedLabel} ({confidence * 100f:F0}%)"
+                : detectedLabel.ToString();
+
+            UpsertMarker(detectedLabel, worldCenter, markerRotation, markerScale, labelText, now);
         }
+
+        PruneExpiredMarkers(now);
     }
 
-    private void ClearPreviousMarkers()
+    private void UpsertMarker(
+        YOLOv9Labels label,
+        Vector3 worldPos,
+        Quaternion rotation,
+        Vector3 scale,
+        string text,
+        float now)
     {
-        foreach (var marker in _activeMarkers.Values)
+        TrackedMarker match = null;
+        var bestDist = mergeThreshold;
+        for (var i = 0; i < _trackedMarkers.Count; i++)
         {
-            if (marker && marker.gameObject)
+            var item = _trackedMarkers[i];
+            if (item.Label != label || !item.Controller) continue;
+            var dist = Vector3.Distance(item.Position, worldPos);
+            if (dist < bestDist)
             {
-                marker.gameObject.SetActive(false);
+                bestDist = dist;
+                match = item;
             }
         }
-        _activeMarkers.Clear();
+
+        if (match != null)
+        {
+            match.Position = Vector3.Lerp(match.Position, worldPos, smoothingFactor);
+            match.Rotation = Quaternion.Slerp(match.Rotation, rotation, smoothingFactor);
+            match.Scale = Vector3.Lerp(match.Scale, scale, smoothingFactor);
+            match.LastSeenTime = now;
+            match.Controller.UpdateMarker(match.Position, match.Rotation, match.Scale, text);
+            return;
+        }
+
+        var controller = AcquireMarker();
+        if (!controller) return;
+
+        controller.UpdateMarker(worldPos, rotation, scale, text);
+        _trackedMarkers.Add(new TrackedMarker
+        {
+            Label = label,
+            Controller = controller,
+            Position = worldPos,
+            Rotation = rotation,
+            Scale = scale,
+            LastSeenTime = now
+        });
     }
 
-    private void OnDisable() => ClearPreviousMarkers();
+    private MarkerController AcquireMarker()
+    {
+        for (var i = 0; i < _markerPool.Count; i++)
+        {
+            var item = _markerPool[i];
+            if (item && !item.gameObject.activeSelf)
+            {
+                return item;
+            }
+        }
+
+        var markerGo = Instantiate(markerPrefab);
+        var marker = markerGo.GetComponent<MarkerController>();
+        if (!marker)
+        {
+            Destroy(markerGo);
+            Debug.LogError("[ObjectRenderer] Marker prefab needs a MarkerController.");
+            return null;
+        }
+
+        _markerPool.Add(marker);
+        return marker;
+    }
+
+    private void PruneExpiredMarkers(float now)
+    {
+        for (var i = _trackedMarkers.Count - 1; i >= 0; i--)
+        {
+            var item = _trackedMarkers[i];
+            if (!item.Controller || now - item.LastSeenTime > markerTimeout)
+            {
+                if (item.Controller && item.Controller.gameObject)
+                {
+                    item.Controller.gameObject.SetActive(false);
+                }
+                _trackedMarkers.RemoveAt(i);
+            }
+        }
+    }
+
+    private void ClearAllMarkers()
+    {
+        foreach (var item in _trackedMarkers)
+        {
+            if (item.Controller && item.Controller.gameObject)
+            {
+                item.Controller.gameObject.SetActive(false);
+            }
+        }
+        _trackedMarkers.Clear();
+    }
+
+    private void OnDisable() => ClearAllMarkers();
 
     private void OnDestroy()
     {
         foreach (var marker in _markerPool)
+        {
             if (marker) Destroy(marker.gameObject);
+        }
+        _markerPool.Clear();
     }
-
-    private static Vector2 DetectionToViewport(float normalizedX, float normalizedY)
-        => new(Mathf.Clamp01(normalizedX), Mathf.Clamp01(1f - normalizedY));
 
     private static float GetConfidence(Unity.InferenceEngine.Tensor<float> coords, Unity.InferenceEngine.Tensor<float> confidenceTensor, int index)
     {
@@ -209,31 +298,5 @@ public class ObjectRenderer : MonoBehaviour
         {
             return -1f;
         }
-    }
-
-    private Vector3 SampleSurfaceNormal(Vector3 position, Vector3 fallbackNormal)
-    {
-        if (_envRaycastManager == null)
-        {
-            return fallbackNormal;
-        }
-
-        var origin = _mainCamera ? _mainCamera.transform.position : position - fallbackNormal * 0.1f;
-        var direction = position - origin;
-        if (direction.sqrMagnitude > 0.0001f)
-        {
-            if (_envRaycastManager.Raycast(new Ray(origin, direction.normalized), out var hit, direction.magnitude + 0.05f))
-            {
-                return hit.normal;
-            }
-        }
-
-        var offsetOrigin = position + fallbackNormal.normalized * 0.05f;
-        if (_envRaycastManager.Raycast(new Ray(offsetOrigin, -fallbackNormal.normalized), out var reverseHit, 0.2f))
-        {
-            return reverseHit.normal;
-        }
-
-        return fallbackNormal;
     }
 }

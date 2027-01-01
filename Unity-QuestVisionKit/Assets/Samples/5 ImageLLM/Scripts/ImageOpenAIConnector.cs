@@ -1,11 +1,11 @@
 using System;
-using System.Text;
-using UnityEngine;
-using OVRSimpleJSON;
-using UnityEngine.Events;
 using System.Collections;
-using UnityEngine.Networking;
 using System.Collections.Generic;
+using System.Text;
+using OVRSimpleJSON;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.Networking;
 
 namespace QuestCameraKit.OpenAI
 {
@@ -13,24 +13,22 @@ namespace QuestCameraKit.OpenAI
 
     public enum TtsModel
     {
-        Tts1,
-        Tts1Hd,
+        Tts1 = 0,
+        Tts1Hd = 1,
+        Gpt4OMiniTts = 2,
     }
 
     public static class TtsModelExtensions
     {
         public static string EnumToString(this TtsModel model)
         {
-            switch (model)
+            return model switch
             {
-                case TtsModel.Tts1:
-                    return "tts-1";
-                case TtsModel.Tts1Hd:
-                    return "tts-1-hd";
-                default:
-                    Debug.Log(model + " is not a valid TTSModel.");
-                    return "tts-1";
-            }
+                TtsModel.Tts1 => "tts-1",
+                TtsModel.Tts1Hd => "tts-1-hd",
+                TtsModel.Gpt4OMiniTts => "gpt-4o-mini-tts",
+                _ => "gpt-4o-mini-tts"
+            };
         }
     }
 
@@ -46,15 +44,19 @@ namespace QuestCameraKit.OpenAI
 
     public enum OpenAIVisionModel
     {
-        O1,
-        Gpt4O,
-        Gpt4OMini,
-        Gpt4Turbo
+        O1 = 0,
+        Gpt4O = 1,
+        Gpt4OMini = 2,
+        Gpt4Turbo = 3,
+        Gpt41Mini = 4,
+        Gpt41 = 5,
+        Gpt5Mini = 6,
+        Custom = 7
     }
 
     public static class OpenAIVisionModelExtensions
     {
-        public static string ToModelString(this OpenAIVisionModel model)
+        public static string ToModelString(this OpenAIVisionModel model, string customModelId = null)
         {
             return model switch
             {
@@ -62,7 +64,11 @@ namespace QuestCameraKit.OpenAI
                 OpenAIVisionModel.Gpt4O => "gpt-4o",
                 OpenAIVisionModel.Gpt4OMini => "gpt-4o-mini",
                 OpenAIVisionModel.Gpt4Turbo => "gpt-4-turbo",
-                _ => "gpt-4o"
+                OpenAIVisionModel.Gpt41Mini => "gpt-4.1-mini",
+                OpenAIVisionModel.Gpt41 => "gpt-4.1",
+                OpenAIVisionModel.Gpt5Mini => "gpt-5-mini",
+                OpenAIVisionModel.Custom => string.IsNullOrWhiteSpace(customModelId) ? "gpt-4.1-mini" : customModelId.Trim(),
+                _ => "gpt-4.1-mini"
             };
         }
     }
@@ -78,24 +84,88 @@ namespace QuestCameraKit.OpenAI
 
     public class ImageOpenAIConnector : MonoBehaviour
     {
-        [Header("API & Model Settings")] [Tooltip("Your OpenAI API key.")]
+        [Header("API & Model Settings")]
+        [Tooltip("Leave as YOUR_API_KEY in tracked scenes and configure your real key in QuestCameraKit > Setup & Diagnostics (gitignored).")]
         public string apiKey = "YOUR_API_KEY";
 
-        [SerializeField] private OpenAIVisionModel selectedModel = OpenAIVisionModel.Gpt4O;
+        [Tooltip("OpenAI-compatible API base URL (e.g. https://api.openai.com/v1, Gemini OpenAI-compat, or local Ollama).")]
+        [SerializeField] private string apiBaseUrl = "https://api.openai.com/v1";
 
-        [Header("Command Settings")] public OpenAICommandMode commandMode = OpenAICommandMode.ImageAndText;
-        [SerializeField] private string instructions = "";
+        [SerializeField] private OpenAIVisionModel selectedModel = OpenAIVisionModel.Gpt41Mini;
+        [SerializeField] private string customModelId = "gpt-4.1-mini";
+        [SerializeField] private string transcriptionModel = "whisper-1";
+        [SerializeField, Range(256, 1280)] private int maxImageDimension = 768;
+
+        [Header("Command Settings")]
+        public OpenAICommandMode commandMode = OpenAICommandMode.ImageAndText;
+        [SerializeField] private string instructions = "Be concise and helpful. Describe what you see in 1-2 short sentences suitable for speech.";
         [SerializeField] private TtsManager ttsManager;
         [SerializeField] private SttManager sttManager;
 
-        [Header("Events")] public UnityEvent<string> onResponseReceived;
+        [Header("Events")]
+        public UnityEvent<string> onResponseReceived;
+        public UnityEvent<string> onError;
 
-        [Header("Processing Sound")] [Tooltip("Assign an AudioSource that plays a waiting sound.")] [SerializeField]
-        private AudioSource processingAudioSource;
+        [Header("Processing Sound")]
+        [Tooltip("Assign an AudioSource that plays a waiting sound.")]
+        [SerializeField] private AudioSource processingAudioSource;
 
         private const string OutputFormat = "mp3";
-        public bool HasApiKey => !string.IsNullOrWhiteSpace(apiKey) &&
-                                 apiKey != "YOUR_API_KEY" && apiKey != "YOUR_OPENAI_API_KEY";
+        private OpenAILocalSettings _localSettings;
+        private UnityWebRequest _activeRequest;
+
+        public bool IsRequestInFlight => _activeRequest != null;
+
+        public string ActiveApiKey
+        {
+            get
+            {
+                if (_localSettings != null && !OpenAILocalConfig.IsPlaceholderKey(_localSettings.apiKey))
+                    return _localSettings.apiKey.Trim();
+                return apiKey?.Trim() ?? string.Empty;
+            }
+        }
+
+        public string ActiveBaseUrl
+        {
+            get
+            {
+                var url = _localSettings != null && !string.IsNullOrWhiteSpace(_localSettings.baseUrl)
+                    ? _localSettings.baseUrl
+                    : apiBaseUrl;
+                return (string.IsNullOrWhiteSpace(url) ? "https://api.openai.com/v1" : url).Trim().TrimEnd('/');
+            }
+        }
+
+        public string ActiveVisionModel
+        {
+            get
+            {
+                if (_localSettings != null && !string.IsNullOrWhiteSpace(_localSettings.visionModel))
+                    return _localSettings.visionModel.Trim();
+                return selectedModel.ToModelString(customModelId);
+            }
+        }
+
+        public string ActiveTranscriptionModel
+        {
+            get
+            {
+                if (_localSettings != null && !string.IsNullOrWhiteSpace(_localSettings.transcriptionModel))
+                    return _localSettings.transcriptionModel.Trim();
+                return string.IsNullOrWhiteSpace(transcriptionModel) ? "whisper-1" : transcriptionModel.Trim();
+            }
+        }
+
+        public string ActiveTtsModelOverride => _localSettings != null && !string.IsNullOrWhiteSpace(_localSettings.ttsModel)
+            ? _localSettings.ttsModel.Trim()
+            : null;
+
+        public string ActiveTtsVoiceOverride => _localSettings != null && !string.IsNullOrWhiteSpace(_localSettings.ttsVoice)
+            ? _localSettings.ttsVoice.Trim().ToLowerInvariant()
+            : null;
+
+        public bool HasApiKey => !OpenAILocalConfig.IsPlaceholderKey(ActiveApiKey);
 
         [Serializable]
         private class TtsPayload
@@ -107,93 +177,89 @@ namespace QuestCameraKit.OpenAI
             public float speed;
         }
 
-        #region Audio Feedback
+        #region Lifecycle & Audio Feedback
 
         private void Awake()
         {
+            if (OpenAILocalConfig.TryLoad(out var loaded, out var source))
+            {
+                _localSettings = loaded;
+                Debug.Log($"[ImageOpenAIConnector] Loaded local AI config from {source} (model={ActiveVisionModel}, base={ActiveBaseUrl}).");
+            }
+
             if (sttManager) sttManager.onRequestSent.AddListener(StartProcessingSound);
-            onResponseReceived.AddListener(StopProcessingSound);
+            onResponseReceived?.AddListener(StopProcessingSound);
+        }
+
+        private void OnDisable()
+        {
+            _activeRequest?.Abort();
+            _activeRequest = null;
+            StopProcessingSound("");
         }
 
         private void OnDestroy()
         {
             if (sttManager) sttManager.onRequestSent.RemoveListener(StartProcessingSound);
-            onResponseReceived.RemoveListener(StopProcessingSound);
+            onResponseReceived?.RemoveListener(StopProcessingSound);
         }
 
         private void StartProcessingSound()
         {
-            if (!processingAudioSource)
-            {
-                return;
-            }
-
+            if (!processingAudioSource) return;
             processingAudioSource.loop = true;
             processingAudioSource.Play();
         }
 
         public void StopProcessingSound(string response)
         {
-            if (processingAudioSource)
-            {
-                processingAudioSource.Stop();
-            }
+            if (processingAudioSource) processingAudioSource.Stop();
         }
 
         #endregion
 
         #region Text-To-Speech Functionality
 
-        /// <summary>
-        /// Requests text-to-speech audio from OpenAI.
-        /// </summary>
-        /// <param name="text">Text to be synthesized.</param>
-        /// <param name="onSuccess">Callback with the resulting audio data.</param>
-        /// <param name="onError">Callback with error message.</param>
-        /// <param name="model">TTS model to use.</param>
-        /// <param name="voice">Voice to use.</param>
-        /// <param name="speed">Speed factor for the speech.</param>
-        public IEnumerator RequestTextToSpeech(string text, Action<byte[]> onSuccess, Action<string> onError,
-            TtsModel model = TtsModel.Tts1, TtsVoice voice = TtsVoice.Alloy, float speed = 1f)
+        public IEnumerator RequestTextToSpeech(string text, Action<byte[]> onSuccess, Action<string> onErrorCallback,
+            TtsModel model = TtsModel.Gpt4OMiniTts, TtsVoice voice = TtsVoice.Alloy, float speed = 1f)
         {
             if (!HasApiKey)
             {
-                onError?.Invoke("Configure an API key before requesting speech.");
+                onErrorCallback?.Invoke("Configure an API key in QuestCameraKit > Setup & Diagnostics.");
                 yield break;
             }
 
             var payload = new TtsPayload
             {
-                model = model.EnumToString(),
+                model = ActiveTtsModelOverride ?? model.EnumToString(),
                 input = text,
-                voice = voice.ToString().ToLowerInvariant(),
+                voice = ActiveTtsVoiceOverride ?? voice.ToString().ToLowerInvariant(),
                 response_format = OutputFormat,
                 speed = speed
             };
 
             var jsonPayload = JsonUtility.ToJson(payload);
-
-            using var request = new UnityWebRequest("https://api.openai.com/v1/audio/speech", "POST");
+            using var request = new UnityWebRequest($"{ActiveBaseUrl}/audio/speech", "POST");
             var bodyRaw = Encoding.UTF8.GetBytes(jsonPayload);
 
             request.timeout = 60;
             request.uploadHandler = new UploadHandlerRaw(bodyRaw);
             request.downloadHandler = new DownloadHandlerBuffer();
             request.SetRequestHeader("Content-Type", "application/json");
-            request.SetRequestHeader("Authorization", "Bearer " + apiKey);
+            request.SetRequestHeader("Authorization", "Bearer " + ActiveApiKey);
 
             yield return request.SendWebRequest();
             StopProcessingSound("");
 
             if (request.result != UnityWebRequest.Result.Success)
             {
-                Debug.LogError("TTS Request Error: " + request.error);
-                onError?.Invoke(request.error);
+                var detail = $"TTS Request Error ({request.responseCode}): {request.error}";
+                Debug.LogError(detail);
+                onErrorCallback?.Invoke(detail);
             }
             else
             {
-                var audioData = request.downloadHandler.data;
-                onSuccess?.Invoke(audioData);
+                onSuccess?.Invoke(request.downloadHandler.data);
             }
         }
 
@@ -201,19 +267,23 @@ namespace QuestCameraKit.OpenAI
 
         #region Image and Chat Functionality
 
-        /// <summary>
-        /// Sends an image (and optionally text) to OpenAI.
-        /// </summary>
-        /// <param name="image">The image to send.</param>
-        /// <param name="command">The command text.</param>
         public void SendImage(Texture2D image, string command)
         {
             if (!HasApiKey)
             {
                 StopProcessingSound("");
-                Debug.LogWarning("Configure an API key before sending an image or command.");
+                const string msg = "Configure your private API key in QuestCameraKit > Setup & Diagnostics (gitignored).";
+                Debug.LogWarning(msg);
+                onError?.Invoke(msg);
                 return;
             }
+
+            if (IsRequestInFlight)
+            {
+                Debug.LogWarning("[ImageOpenAIConnector] A request is already in flight; ignoring duplicate request.");
+                return;
+            }
+
             StartCoroutine(SendImageRequest(image, command));
         }
 
@@ -225,18 +295,21 @@ namespace QuestCameraKit.OpenAI
                 if (!image)
                 {
                     StopProcessingSound("");
-                    Debug.LogError("An image is required for the selected command mode.");
+                    const string msg = "An image is required for the selected command mode.";
+                    Debug.LogError(msg);
+                    onError?.Invoke(msg);
                     yield break;
                 }
-                var processedImage = (image.width == 512 && image.height == 512 && image.format == TextureFormat.RGBA32)
-                    ? image
-                    : ResizeTexture(image, 512, 512);
-                var imageBytes = processedImage.EncodeToJPG();
+
+                var processedImage = ResizeTexturePreservingAspect(image, Mathf.Max(256, maxImageDimension));
+                var imageBytes = processedImage.EncodeToJPG(85);
                 if (processedImage != image) Destroy(processedImage);
                 if (imageBytes == null || imageBytes.Length == 0)
                 {
-                    Debug.LogError(
-                        "Failed to encode image to JPG. Check that the texture is readable and uncompressed.");
+                    StopProcessingSound("");
+                    const string msg = "Failed to encode image to JPG. Check that the texture is readable and uncompressed.";
+                    Debug.LogError(msg);
+                    onError?.Invoke(msg);
                     yield break;
                 }
 
@@ -244,7 +317,6 @@ namespace QuestCameraKit.OpenAI
             }
 
             var contentElements = new List<string>();
-
             if (!string.IsNullOrEmpty(instructions))
             {
                 contentElements.Add($"{{\"type\":\"text\",\"text\":\"{EscapeJson(instructions)}\"}}");
@@ -254,12 +326,10 @@ namespace QuestCameraKit.OpenAI
             {
                 case OpenAICommandMode.ImageAndText:
                     contentElements.Add($"{{\"type\":\"text\",\"text\":\"{EscapeJson(command)}\"}}");
-                    contentElements.Add(
-                        $"{{\"type\":\"image_url\",\"image_url\":{{\"url\":\"data:image/jpeg;base64,{base64Image}\"}}}}");
+                    contentElements.Add($"{{\"type\":\"image_url\",\"image_url\":{{\"url\":\"data:image/jpeg;base64,{base64Image}\"}}}}");
                     break;
                 case OpenAICommandMode.ImageOnly:
-                    contentElements.Add(
-                        $"{{\"type\":\"image_url\",\"image_url\":{{\"url\":\"data:image/jpeg;base64,{base64Image}\"}}}}");
+                    contentElements.Add($"{{\"type\":\"image_url\",\"image_url\":{{\"url\":\"data:image/jpeg;base64,{base64Image}\"}}}}");
                     break;
                 case OpenAICommandMode.TextOnly:
                     contentElements.Add($"{{\"type\":\"text\",\"text\":\"{EscapeJson(command)}\"}}");
@@ -270,36 +340,47 @@ namespace QuestCameraKit.OpenAI
 
             var contentJson = string.Join(",", contentElements);
             var payloadJson = "{" +
-                              $"\"model\":\"{selectedModel.ToModelString()}\"," +
+                              $"\"model\":\"{EscapeJson(ActiveVisionModel)}\"," +
                               "\"messages\":[{" +
                               $"\"role\":\"user\",\"content\":[{contentJson}]" +
                               "}]," +
                               "\"max_completion_tokens\":300" +
                               "}";
 
-            using var request = new UnityWebRequest("https://api.openai.com/v1/chat/completions", "POST");
+            using var request = new UnityWebRequest($"{ActiveBaseUrl}/chat/completions", "POST");
             var bodyRaw = Encoding.UTF8.GetBytes(payloadJson);
 
             request.timeout = 60;
             request.uploadHandler = new UploadHandlerRaw(bodyRaw);
             request.downloadHandler = new DownloadHandlerBuffer();
             request.SetRequestHeader("Content-Type", "application/json");
-            request.SetRequestHeader("Authorization", "Bearer " + apiKey);
+            request.SetRequestHeader("Authorization", "Bearer " + ActiveApiKey);
 
+            _activeRequest = request;
             StartProcessingSound();
-            yield return request.SendWebRequest();
-            StopProcessingSound("");
+            try
+            {
+                yield return request.SendWebRequest();
+            }
+            finally
+            {
+                _activeRequest = null;
+                StopProcessingSound("");
+            }
 
             if (request.result != UnityWebRequest.Result.Success)
             {
-                Debug.LogError($"Error sending request: {request.error} (Response code: {request.responseCode})");
+                var body = request.downloadHandler?.text;
+                var detail = $"API Error ({request.responseCode}): {request.error}" +
+                             (string.IsNullOrEmpty(body) ? "" : $"\n{body}");
+                Debug.LogError(detail);
+                onError?.Invoke(detail);
             }
             else
             {
                 var jsonResponse = JSON.Parse(request.downloadHandler.text);
                 var responseContent = jsonResponse["choices"][0]["message"]["content"].Value;
                 onResponseReceived?.Invoke(responseContent);
-                StopProcessingSound("");
 
                 if (ttsManager)
                 {
@@ -315,10 +396,21 @@ namespace QuestCameraKit.OpenAI
         #region Utility Methods
 
         /// <summary>
-        /// Resizes or converts the given texture to a 512x512 uncompressed RGBA32 texture.
+        /// Resizes the texture so its longest edge fits within maxDimension while preserving aspect ratio.
         /// </summary>
-        private Texture2D ResizeTexture(Texture2D source, int targetWidth, int targetHeight)
+        private static Texture2D ResizeTexturePreservingAspect(Texture2D source, int maxDimension)
         {
+            var srcW = Mathf.Max(1, source.width);
+            var srcH = Mathf.Max(1, source.height);
+            var scale = Mathf.Min(1f, (float)maxDimension / Mathf.Max(srcW, srcH));
+            var targetWidth = Mathf.Max(1, Mathf.RoundToInt(srcW * scale));
+            var targetHeight = Mathf.Max(1, Mathf.RoundToInt(srcH * scale));
+
+            if (targetWidth == srcW && targetHeight == srcH && source.format == TextureFormat.RGBA32 && source.isReadable)
+            {
+                return source;
+            }
+
             var rt = RenderTexture.GetTemporary(targetWidth, targetHeight);
             rt.filterMode = FilterMode.Bilinear;
             var previous = RenderTexture.active;

@@ -2,24 +2,23 @@
 
 **Build mixed reality experiences that can see the world around you.**
 
-Unity samples for Meta Quest 3 and Quest 3S: sample real-world colors, detect objects, track QR codes, create camera-based shader effects, ask questions about your surroundings, and stream video to another device.
+Unity 6 samples for **Meta Quest 3** and **Quest 3S** powered by **Meta XR SDK / MRUK 210** (`PassthroughCameraAccess`, `EnvironmentRaycastManager`, and native `MRUKTrackable` QR tracking): sample real-world colors, run on-device 3D object detection, track QR codes with zero external packages, render stereo passthrough shaders, ask a Vision LLM about your surroundings, and stream Quest camera video over WebRTC.
 
-[![Repository checks](https://github.com/xrdevrob/QuestCameraKit/actions/workflows/check-repo.yml/badge.svg)](https://github.com/xrdevrob/QuestCameraKit/actions/workflows/check-repo.yml) [![Unity 6000.3.12f1](https://img.shields.io/badge/Unity-6000.3.12f1-222222?logo=unity)](Unity-QuestVisionKit/ProjectSettings/ProjectVersion.txt) [![Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/KkstGGwueN)
+[![Repository checks](https://github.com/xrdevrob/QuestCameraKit/actions/workflows/check-repo.yml/badge.svg)](https://github.com/xrdevrob/QuestCameraKit/actions/workflows/check-repo.yml) [![Unity 6000.3.29f1](https://img.shields.io/badge/Unity-6000.3.29f1-222222?logo=unity)](Unity-QuestVisionKit/ProjectSettings/ProjectVersion.txt) [![Meta XR SDK 210](https://img.shields.io/badge/Meta%20XR%20SDK-210.0.0-0081FB)](Unity-QuestVisionKit/Packages/manifest.json) [![Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/KkstGGwueN)
 
-[Quick start](#quick-start) · [Samples](#samples) · [Troubleshooting](#troubleshooting) · [Builds & testing](docs/testing.md) · [Community showcase](docs/community.md)
+[Quick start](#quick-start) · [Setup window](#editor-setup--diagnostics) · [Samples](#samples) · [Troubleshooting](#troubleshooting) · [Builds & testing](docs/testing.md) · [Community showcase](docs/community.md)
 
 ## Quick start
 
 ### What you need
 
-- **Quest 3 or Quest 3S**, configured for development, with USB debugging authorized and headset software that supports the camera and spatial features you want to use.
-- **Unity 6000.3.12f1**, installed through Unity Hub with Android Build Support, Android SDK & NDK Tools, and OpenJDK.
-- **Git and Git LFS**, plus network access for Unity Package Manager.
-- **Touch controllers** for the sample menu. Individual samples may also support hand interactions.
+- **Meta Quest 3 or Quest 3S** with Developer Mode enabled (Horizon OS v74+, v85+ recommended for Link / Meta XR Simulator camera preview).
+- **Unity 6000.3.29f1** with **Android Build Support**, Android SDK & NDK Tools, and OpenJDK.
+- **Git and Git LFS** plus network access for Unity Package Manager.
 
-Use a headset build to test the camera workflows. An Editor preview does not establish on-device camera or tracking behavior. See Meta’s [Passthrough Camera API documentation](https://developers.meta.com/horizon/documentation/unity/unity-pca-documentation/) for platform requirements.
+> **Ready out of the box:** Native QR tracking (Meta MRUK), TextMesh Pro Essential Resources, Unity Inference Engine, and WebRTC are all pinned or bundled in the project. No NuGet, ZXing DLLs, manual TMP imports, or manifest edits are required.
 
-### Clone, open, run
+### Clone, open, build
 
 ```sh
 git lfs install
@@ -28,127 +27,133 @@ cd QuestCameraKit
 git lfs pull
 ```
 
-1. Open **`Unity-QuestVisionKit`** in Unity Hub with the editor version above.
-2. Let Package Manager finish importing the pinned dependencies. QR tracking uses the included Meta MRUK package; WebRTC dependencies resolve automatically.
-3. Select **Android** in Build Profiles and connect your headset.
-4. Choose **Build and Run**.
-5. Keep the headset awake, accept the relevant camera/spatial-data permissions, and choose a sample from the menu.
+1. Open **`Unity-QuestVisionKit`** in Unity Hub with **Unity `6000.3.29f1`** and let Package Manager finish importing.
+2. Open **`QuestCameraKit > Setup & Diagnostics`** in the Unity menu bar to verify readiness, optionally configure a gitignored local AI key, or trigger a one-click build.
+3. Connect your Quest 3 / 3S and choose **Build and Run** (or **`QuestCameraKit > Build Combined Quest APK`**).
 
-The build includes **all six headset samples**, starting with ColorPicker. The desktop WebRTC receiver is separate.
+The combined APK bundles **all six headset samples** with an in-headset **Sample Hub** that requests camera and spatial permissions automatically, shows live permission and camera-feed status badges, and supports both Touch controllers and hand-tracking ray clicks.
 
-| Action | Quest controller | Editor keyboard |
+| Action | Quest controller / hands | Editor keyboard |
 | --- | --- | --- |
-| Show or hide menu | Y | M |
-| Choose sample | Left thumbstick up/down | ↑ / ↓ |
-| Open sample | X | Enter |
+| Show or hide Sample Hub | **Y** | **M** |
+| Choose sample | **Left thumbstick** or point & trigger / pinch | **↑ / ↓** or **1–6** |
+| Open sample | **X** or trigger / pinch button | **Enter** |
+
+## Editor Setup & Diagnostics
+
+Open **`QuestCameraKit > Setup & Diagnostics`** inside Unity for a single control panel covering:
+
+- **Project & Meta XR Readiness:** Unity version, Android build target, Git LFS asset verification, TextMesh Pro Essential Resources check, live Meta UPST issue count with one-click **Fix All**, and `AndroidManifest.xml` sync.
+- **Local AI Config (Gitignored):** Configure an API key and endpoint for **OpenAI**, **Google Gemini (OpenAI-compatible)**, or a local **Ollama / LM Studio** server. Saved to `Assets/Resources/QuestCameraKitLocalSecrets.json` (gitignored and blocked from commits by `scripts/check_repo.py`).
+- **Scene Launcher & Quick Builds:** Open any of the 7 scenes, run maintenance checks or scene audits, and build either the combined 6-sample APK or an individual sample APK.
 
 ## Samples
 
 Scenes live in [`Unity-QuestVisionKit/Assets/Samples`](Unity-QuestVisionKit/Assets/Samples).
 
-| Sample | Explore | Scene |
+| Sample | What it demonstrates | Scene |
 | --- | --- | --- |
-| [Color picker](#1-color-picker) | Map a point in the room to a camera pixel | `ColorPicker` |
-| [Object detection](#2-object-detection) | Run inference and place detection markers in 3D | `ObjectDetection` |
-| [Native QR tracking](#3-native-qr-tracking) | Read QR payloads and display spatial bounds with Meta MRUK | `QRCodeDetection` |
-| [Camera shaders](#4-camera-shaders) | Stereo camera mapping, frosted glass, and portal effects | `CameraMappingForShaders` |
-| [Image + voice AI](#5-image--voice-ai) | Ask a spoken question about a camera image | `ImageLLM` |
-| [WebRTC streaming](#6-webrtc-streaming) | Send camera video to a receiving peer | `WebRTC-Quest` |
-
-The demos below illustrate the samples; they were captured with earlier project versions.
+| [1. Color picker](#1-color-picker) | OpenXR depth raycast → camera pixel → live RGB/Hex HUD & swatch | `ColorPicker` |
+| [2. Object detection](#2-object-detection) | On-device YOLOv9 (Burst CPU) → stabilized 3D bounding markers | `ObjectDetection` |
+| [3. Native QR tracking](#3-native-qr-tracking) | Zero-dependency QR payload & spatial bounds via Meta MRUK | `QRCodeDetection` |
+| [4. Camera shaders](#4-camera-shaders) | Dual-camera stereo gallery (Mapping, Frosted Glass, Wavy Portal) | `CameraMappingForShaders` |
+| [5. Image + voice AI](#5-image--voice-ai) | Spoken vision Q&A via OpenAI, Gemini, or local OpenAI-compatible LLMs | `ImageLLM` |
+| [6. WebRTC streaming](#6-webrtc-streaming) | Stream live Quest camera video to a receiving peer | `WebRTC-Quest` |
 
 ### 1. Color picker
 
-Aim at a surface and press/release **A** to sample its color. The sample uses environment raycasting to locate a point in the room, projects it into the camera image, and applies the sampled color to a virtual object.
+Aim at any real-world surface and press **A** (or **Space** in Editor) to sample its color; press **B** (or **Tab**) to toggle between **Environment Raycast** and **Manual Sphere** modes. A floating HUD shows the live color swatch, `#RRGGBB` hex code, and RGB values with haptic confirmation on sample.
 
 ![Color picker sampling real-world surfaces](https://media.githubusercontent.com/media/xrdevrob/QuestCameraKit/befec3b/Media/ColorPicker_Environment.gif)
 
 ### 2. Object detection
 
-Run the bundled YOLO model with Unity Inference Engine and project its detections into the room. Detection runs automatically. Configure **Label Filters** on `ObjectRenderer` to show selected classes, or leave the list empty to show all model classes. Confidence filtering applies when the model supplies scores.
-
-See the [supported labels](Unity-QuestVisionKit/Assets/Samples/2%20ObjectDetection/Scripts/YOLOv9Labels.cs). Detection accuracy and performance depend on the scene, model, and device.
+Runs the bundled YOLOv9 model with **Unity Inference Engine** on the **Burst CPU** backend by default (avoiding Quest 3 Vulkan's 128 MB compute buffer limit on 8400-box GPU NMS, with automatic `maxGraphicsBufferSize` and runtime fallback guards if switched to `GPUCompute`). Captures the camera frame and pose atomically, projects 2D detections onto camera-facing depth planes via `EnvironmentRaycastManager`, and smoothly tracks 3D markers across frames. Configure **Label Filters** on `ObjectRenderer` to focus on specific [COCO classes](Unity-QuestVisionKit/Assets/Samples/2%20ObjectDetection/Scripts/YOLOv9Labels.cs).
 
 ![Object detection with spatial markers](https://media.githubusercontent.com/media/xrdevrob/QuestCameraKit/befec3b/Media/ObjectDetection.gif)
 
 ### 3. Native QR tracking
 
-Detect QR codes through **Meta MRUK**, with no additional decoder or NuGet setup. The sample displays the decoded payload and the bounds supplied by native tracking.
+Detects, decodes, and spatially tracks QR codes using **Meta MRUK `MRUKTrackable`** with **zero third-party decoder packages** (no NuGet, no ZXing DLLs). Spatial data permission is requested automatically on startup, TextMesh Pro Essential Resources are bundled for marker labels, and the controller-mounted status panel uses Unity's New Input System (`InputSystemUIInputModule`) for both controller trigger rays and hand pinch.
 
-Use the controller-mounted panel to request **Scene / spatial-data permission**, check support, and enable tracking. Present a clear, well-lit QR code. Native tracking updates spatial poses over time; it is not intended for fast-moving object tracking. See [Meta’s QR tracking guide](https://developers.meta.com/horizon/documentation/unity/unity-mr-utility-kit-qrcode-detection/) for requirements and limitations.
+See [Meta’s QR tracking guide](https://developers.meta.com/horizon/documentation/unity/unity-mr-utility-kit-qrcode-detection/) for supported QR versions and lighting guidance.
 
 ![Native QR tracking with payload and bounds](https://media.githubusercontent.com/media/xrdevrob/QuestCameraKit/befec3b/Media/QrCodeDetection.png)
 
 ### 4. Camera shaders
 
-Explore stereo passthrough mapping, frosted glass, and wavy portal materials in one scene. The sample uses both camera feeds and exposes per-eye UV offsets for calibration.
+Streams **both left and right passthrough cameras simultaneously** and showcases all three stereo camera effects live side-by-side in one scene:
+
+1. **Stereo Camera Mapping** — tinted stereo projection aligned to the real world.
+2. **Frosted Glass** — stereo 9-tap blur with animated refraction jitter.
+3. **Wavy Portal** — animated radial ripple and swirl distortion.
+
+All three shaders `#include` the reusable [`StereoPassthroughCamera.hlsl`](Unity-QuestVisionKit/Assets/Samples/4%20Shaders/Shaders/StereoPassthroughCamera.hlsl) library (matching MRUK 210's vertical principal-point flip and sensor crop region) and receive live left/right feeds through global shader uniforms published by `StereoCameraMappingController`—so you can drop stereo camera materials into your own scenes without modifying `.mat` assets at runtime.
 
 ![Camera shader effects](https://media.githubusercontent.com/media/xrdevrob/QuestCameraKit/befec3b/Media/ShaderSamples.gif)
 
 ### 5. Image + voice AI
 
-Record a question, transcribe it, send the text and a camera frame to OpenAI, and play the response with text-to-speech.
+Record a spoken question, transcribe it, capture an aspect-preserving frame (`768 px` max edge) from `PassthroughCameraAccess`, send it to a Vision LLM (`gpt-4.1-mini` default, or any custom OpenAI-compatible model/endpoint), and play the spoken TTS answer.
 
-1. Configure a **private development API key** on the scene’s `ImageOpenAIConnector` / OpenAI Manager.
-2. Choose the model and command mode, connect to the network, and grant microphone permission.
-3. Press the controller **Menu/Start** button to start or stop recording. Recording also stops at the configured maximum duration.
+1. Open **`QuestCameraKit > Setup & Diagnostics`** and save your private API key (with presets for **OpenAI**, **Google Gemini OpenAI-compatible**, and **Ollama**). Settings are written to gitignored `Assets/Resources/QuestCameraKitLocalSecrets.json`.
+   - You can also push a runtime config directly to a Quest without rebuilding:
+     ```sh
+     adb push questcamerakit-ai.json /sdcard/Android/data/<package-id>/files/questcamerakit-ai.json
+     ```
+2. Press **A**, **Menu/Start**, the on-canvas **Record** button (or **Space** in Editor) to start and stop recording.
 
-Keep real keys out of commits and distributed APKs. For a shipped application, route authenticated requests through your own backend. This sample requires an OpenAI account with API access; network requests may incur charges.
+Keep real keys out of commits and distributed APKs. For production apps, proxy requests through your own backend.
 
 [Watch the image + voice demo](https://github.com/user-attachments/assets/a4cfbfc2-0306-40dc-a9a3-cdccffa7afea)
 
 ### 6. WebRTC streaming
 
-Stream camera video using SimpleWebRTC, Unity WebRTC, and NativeWebSocket.
+Streams Quest passthrough camera video using Unity WebRTC `3.0.1`, SimpleWebRTC, and NativeWebSocket.
 
-1. Configure your own WebSocket signaling server on **both peers**. In `WebRTC-Quest`, the connection is under `[BuildingBlock] Camera Rig/TrackingSpace/CenterEyeAnchor/Client-STUNConnection`.
-2. Enable **WebSocket Connection Active** after replacing the placeholder address. Signaling connections are disabled by default.
-3. Run `WebRTC-Quest` on the headset and open `WebRTC-SingleClient` as the receiving peer in Unity.
-4. Press the Quest controller **Menu/Start** button to begin transmission.
+1. Configure your WebSocket signaling server on **both peers** (in `WebRTC-Quest` under `[BuildingBlock] Camera Rig/TrackingSpace/CenterEyeAnchor/Client-STUNConnection`, and in `WebRTC-SingleClient`).
+2. Enable **WebSocket Connection Active** after replacing the placeholder URL.
+3. Run `WebRTC-Quest` on the headset and `WebRTC-SingleClient` on desktop, then press **A** or **Menu/Start** (or **Space** in Editor) to start video transmission.
 
-See the [signaling setup tutorial](https://www.youtube.com/watch?v=-CwJTgt_Z3M). Both peers must be able to reach the signaling server; successful signaling alone does not prove video is flowing.
+See the [signaling setup tutorial](https://www.youtube.com/watch?v=-CwJTgt_Z3M).
 
 ![Quest camera video streamed over WebRTC](https://media.githubusercontent.com/media/xrdevrob/QuestCameraKit/befec3b/Media/PCA_WebRTC.gif)
 
 ## Dependencies
 
-The project pins its dependencies in [`manifest.json`](Unity-QuestVisionKit/Packages/manifest.json) and [`packages-lock.json`](Unity-QuestVisionKit/Packages/packages-lock.json).
+All packages are pinned in [`manifest.json`](Unity-QuestVisionKit/Packages/manifest.json) and [`packages-lock.json`](Unity-QuestVisionKit/Packages/packages-lock.json):
 
 | Component | Pinned version |
 | --- | --- |
-| Unity Editor | 6000.3.12f1 |
-| Meta XR Core / MRUK | 205.0.0 |
+| Unity Editor | 6000.3.29f1 |
+| Meta XR Core / MRUK | 210.0.0 |
+| Unity Meta OpenXR / OpenXR | 2.7.1 / 1.19.1 |
 | Unity Inference Engine | 2.6.1 |
-| OpenXR / Meta OpenXR | 1.18.0 / 2.6.1 |
 | Universal Render Pipeline | 17.3.0 |
-| Unity WebRTC | 3.0.0 |
+| Unity WebRTC | 3.0.1 |
 
-SimpleWebRTC and NativeWebSocket are pinned to Git revisions. See [third-party dependencies](docs/third-party.md) for provenance and licensing.
+SimpleWebRTC and NativeWebSocket are pinned to Git commits. See [third-party dependencies](docs/third-party.md) for provenance and licensing.
 
 ## Builds and testing
 
-[The testing guide](docs/testing.md) covers individual and combined APK builds, Unity regression checks, and scene audits.
+See [the testing guide](docs/testing.md) for CLI builds, regression checks, scene audits, and launching individual samples directly over ADB (`--es sample <SceneName>`).
 
-For a quick repository check:
+Fast repository integrity and secrets check:
 
 ```sh
 python3 scripts/check_repo.py
 git diff --check
 ```
 
-The September 2026 maintenance pass built the combined app and all six individual Android ARM64 IL2CPP samples, passed Unity regression and missing-script checks, and passed GitHub repository checks and CodeQL. **On-device acceptance remains pending:** the available Quest 3S session was blocked by the system sensor lock. ImageLLM cloud requests and WebRTC peer streaming also require their external setup and validation.
-
 ## Troubleshooting
 
 | Symptom | Check |
 | --- | --- |
-| Camera feed does not start | Keep the headset awake and unlocked, accept permissions, and confirm you are running a headset build. |
-| `SensorLockActivity` blocks launch | Put on the headset and press its physical Power button once to clear the lock, then retry. |
-| QR codes do not appear | Check the native panel’s supported/enabled state and spatial-data permission; use a clear QR code in good light. |
-| Packages fail to resolve | Use the pinned Unity editor; verify network/Git access and let Package Manager finish. |
-| Assets are missing after cloning | Run `git lfs pull`, then the repository check above. |
-| ImageLLM does not respond | Check the private API key, model access, microphone permission, and network connection. |
-| WebRTC does not connect | Configure both peers, enable their signaling connections, and confirm the server is reachable. |
+| Camera feed stays black | Accept `HEADSET_CAMERA` & `USE_SCENE` prompts (or open Sample Hub with **Y** and click **Grant Missing Permissions**), keep the headset awake/unlocked, and confirm you're on Quest 3 / 3S (or Horizon Link / Meta XR Simulator v85+). |
+| QR codes do not appear | Confirm Spatial Data permission is granted and tracking is enabled on the controller panel; point at a clear, well-lit QR code (v1–v10) with room tracking locked. |
+| ImageLLM says missing API key | Configure your private key in **`QuestCameraKit > Setup & Diagnostics`** (saved gitignored) or push `questcamerakit-ai.json` to `Application.persistentDataPath`. |
+| WebRTC does not connect | Replace the placeholder signaling URL on both peers, toggle **WebSocket Connection Active**, and confirm both devices can reach the signaling server. |
+| LFS assets missing after clone | Run `git lfs pull` and then `python3 scripts/check_repo.py`. |
 
 ## Community
 
@@ -157,13 +162,14 @@ Explore the [community showcase](docs/community.md) for tutorials, experiments, 
 [Report an issue](https://github.com/xrdevrob/QuestCameraKit/issues) · [Join Discord](https://discord.gg/KkstGGwueN) · [Follow on X](https://x.com/xrdevrob) · [LinkedIn](https://www.linkedin.com/in/robertocoviello/)
 
 Please follow the [media-hosting guide](docs/media-hosting.md) when adding demo images or videos.
+
 ## Credits
 
-- Thanks to **Meta** for the Passthrough Camera API and [**Passthrough Camera API Samples**](https://github.com/oculus-samples/Unity-PassthroughCameraApiSamples/).
-- Thanks to shader wizard [Daniel Ilett](https://www.youtube.com/@danielilett) for helping me in the shader samples.
+- Thanks to **Meta** for the Passthrough Camera API, MRUK, and [**Passthrough Camera API Samples**](https://github.com/oculus-samples/Unity-PassthroughCameraApiSamples/).
+- Thanks to shader wizard [Daniel Ilett](https://www.youtube.com/@danielilett) for helping with the shader samples.
 - Special thanks to [Markus Altenhofer](https://www.linkedin.com/in/markus-altenhofer-176453155/) from [FireDragonGameStudio](https://www.youtube.com/@firedragongamestudio) for contributing the WebRTC sample scene.
 - Special thanks to [Thomas Ratliff](https://x.com/devtom7) for contributing his [shader samples](https://x.com/devtom7/status/1902033672041091453) to the repo.
- 
+
 ## License and support
 
 QuestCameraKit is [MIT licensed](LICENSE). Included third-party code and packages retain their own licenses; see [third-party dependencies](docs/third-party.md). A credit or link back is always appreciated.

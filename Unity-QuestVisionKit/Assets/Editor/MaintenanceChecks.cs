@@ -3,10 +3,15 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using Meta.XR.EnvironmentDepth;
 using QuestCameraKit.OpenAI;
+using TMPro;
+using Unity.InferenceEngine;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 
@@ -41,13 +46,79 @@ namespace QuestCameraKit.Editor
                 BindingFlags.NonPublic | BindingFlags.Instance) != null, "WEBRTC_ENABLED must compile the streaming controller.");
             Require(SampleMenu.Label("Assets/Samples/3 QRCodeDetection/QRCodeDetection.unity") == "QR tracking (Meta native)",
                 "Native QR must be clearly distinguished from the raw-camera sample.");
-            Require(SampleMenu.AvailableScenes().Length == 6 && !SampleMenu.AvailableScenes().Any(path => path.Contains("WebRTC-SingleClient")), "The combined build must contain all six headset samples.");
+            Require(SampleMenu.AvailableScenes().Length == 6 && !SampleMenu.AvailableScenes().Any(path => path.Contains("WebRTC-SingleClient")),
+                "The combined build must contain all six headset samples.");
+
             CheckNativeQrBounds();
             CheckWavStereo();
             CheckModelContract();
+            CheckImageLlmHelpers();
+            CheckManifestPermissions();
+            CheckTextMeshProResources();
+            CheckSampleSceneContracts();
+            Debug.Log("PASS: QuestCameraKit maintenance regression checks.");
+        }
+
+        public static bool HasTmpEssentialResources()
+        {
+            var settings = Resources.Load<TMP_Settings>("TMP Settings");
+            return settings != null && TMP_Settings.defaultFontAsset != null;
+        }
+
+        public static bool ImportTmpEssentialResources()
+        {
+            var candidates = new[]
+            {
+                Path.GetFullPath("Packages/com.unity.ugui/Package Resources/TMP Essential Resources.unitypackage"),
+            };
+            var pkgPath = candidates.FirstOrDefault(File.Exists);
+            if (string.IsNullOrEmpty(pkgPath))
+            {
+                var cacheRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "../Library/PackageCache"));
+                if (Directory.Exists(cacheRoot))
+                {
+                    pkgPath = Directory.GetFiles(cacheRoot, "TMP Essential Resources.unitypackage", SearchOption.AllDirectories)
+                        .FirstOrDefault();
+                }
+            }
+
+            if (string.IsNullOrEmpty(pkgPath) || !File.Exists(pkgPath))
+            {
+                Debug.LogError("[QuestCameraKit] Could not locate TMP Essential Resources.unitypackage in Packages/com.unity.ugui.");
+                return false;
+            }
+
+            AssetDatabase.ImportPackage(pkgPath, interactive: false);
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            var ok = HasTmpEssentialResources();
+            Debug.Log($"[QuestCameraKit] Imported TMP Essential Resources from {pkgPath} (ready={ok}).");
+            return ok;
+        }
+
+        private static void CheckTextMeshProResources()
+        {
+            Require(HasTmpEssentialResources(),
+                "TextMesh Pro Essential Resources (TMP Settings + default LiberationSans SDF font) are missing. " +
+                "Run QuestCameraKit > Setup & Diagnostics > Import TMP Essentials.");
+            Debug.Log("PASS: TextMesh Pro Essential Resources are present (TMP Settings + default SDF font).");
+        }
+
+        private static void CheckImageLlmHelpers()
+        {
+            Require(OpenAILocalConfig.IsPlaceholderKey(null), "Null key must be treated as placeholder.");
+            Require(OpenAILocalConfig.IsPlaceholderKey("YOUR_API_KEY"), "Default placeholder must be rejected.");
+            Require(!OpenAILocalConfig.IsPlaceholderKey("test-key-123"), "Non-placeholder key must be accepted.");
+            Require(OpenAIVisionModel.Gpt41Mini.ToModelString() == "gpt-4.1-mini", "Gpt41Mini model ID mismatch.");
+            Require(OpenAIVisionModel.Custom.ToModelString("gemini-2.5-flash") == "gemini-2.5-flash", "Custom model ID mismatch.");
+
             var escape = typeof(ImageOpenAIConnector).GetMethod("EscapeJson", BindingFlags.NonPublic | BindingFlags.Instance);
+            var resize = typeof(ImageOpenAIConnector).GetMethod("ResizeTexturePreservingAspect", BindingFlags.NonPublic | BindingFlags.Static);
+            Require(escape != null && resize != null, "Expected JSON escape and aspect-preserving resize helpers.");
+
             var owner = new GameObject("json-check");
             owner.SetActive(false);
+            var srcTex = new Texture2D(1280, 960, TextureFormat.RGBA32, false);
+            Texture2D resized = null;
             try
             {
                 var connector = owner.AddComponent<ImageOpenAIConnector>();
@@ -56,9 +127,82 @@ namespace QuestCameraKit.Editor
                 var decoded = OVRSimpleJSON.JSON.Parse("{\"text\":\"" + escaped + "\"}")["text"].Value;
                 Require(decoded == input, "Command text must survive JSON encoding unchanged.");
                 Require((string)escape.Invoke(connector, new object[] { null }) == "", "Null command must serialize safely.");
+
+                resized = (Texture2D)resize.Invoke(null, new object[] { srcTex, 768 });
+                Require(resized != null && resized.width == 768 && resized.height == 576,
+                    $"Expected 1280x960 -> 768x576 aspect-preserving resize, got {resized?.width}x{resized?.height}.");
+                Debug.Log("PASS: ImageLLM JSON escaping, model mapping, and aspect-preserving resize.");
             }
-            finally { Object.DestroyImmediate(owner); }
-            Debug.Log("PASS: QuestCameraKit maintenance regression checks.");
+            finally
+            {
+                if (resized && resized != srcTex) Object.DestroyImmediate(resized);
+                Object.DestroyImmediate(srcTex);
+                Object.DestroyImmediate(owner);
+            }
+        }
+
+        private static void CheckManifestPermissions()
+        {
+            var manifestPath = Path.Combine(Application.dataPath, "Plugins/Android/AndroidManifest.xml");
+            Require(File.Exists(manifestPath), "AndroidManifest.xml must exist.");
+            var xml = File.ReadAllText(manifestPath);
+            Require(xml.Contains("com.unity3d.player.UnityPlayerGameActivity"), "AndroidManifest must use UnityPlayerGameActivity.");
+            Require(xml.Contains("horizonos.permission.HEADSET_CAMERA"), "AndroidManifest must declare HEADSET_CAMERA.");
+            Require(xml.Contains("com.oculus.permission.USE_SCENE"), "AndroidManifest must declare USE_SCENE.");
+            Require(xml.Contains("android.permission.RECORD_AUDIO"), "AndroidManifest must declare RECORD_AUDIO.");
+            Debug.Log("PASS: AndroidManifest declares GameActivity and required camera/spatial/mic permissions.");
+        }
+
+        private static void CheckSampleSceneContracts()
+        {
+            var previousScene = EditorSceneManager.GetActiveScene().path;
+            try
+            {
+                // Verify every headset sample scene has exactly one OVRPassthroughLayer and no leftover EnvironmentDepthManager.
+                foreach (var scenePath in SampleMenu.AvailableScenes())
+                {
+                    EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                    var layers = Object.FindObjectsByType<OVRPassthroughLayer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                    Require(layers.Length == 1, $"{scenePath} must have exactly 1 OVRPassthroughLayer, found {layers.Length}.");
+                    var depthManagers = Object.FindObjectsByType<EnvironmentDepthManager>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                    Require(depthManagers.Length == 0,
+                        $"{scenePath} has an unneeded EnvironmentDepthManager alongside OpenXR EnvironmentRaycastManager.");
+                }
+
+                // Verify ObjectDetection uses Burst CPU backend (Quest 3 Vulkan maxGraphicsBufferSize < 282 MB GPU NMS buffer)
+                EditorSceneManager.OpenScene("Assets/Samples/2 ObjectDetection/ObjectDetection.unity", OpenSceneMode.Single);
+                var detector = Object.FindAnyObjectByType<ObjectDetector>(FindObjectsInactive.Include);
+                Require(detector != null, "ObjectDetection scene must contain an ObjectDetector.");
+                var serializedDetector = new SerializedObject(detector);
+                var backendVal = (BackendType)serializedDetector.FindProperty("backend").intValue;
+                Require(backendVal == BackendType.CPU,
+                    $"ObjectDetection must default to BackendType.CPU for Quest 3 compatibility (got {backendVal}).");
+
+                // Verify 3-panel live shader gallery
+                EditorSceneManager.OpenScene("Assets/Samples/4 Shaders/CameraMappingForShaders.unity", OpenSceneMode.Single);
+                var shaders = Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+                    .Select(r => r.sharedMaterial ? r.sharedMaterial.shader.name : "")
+                    .ToHashSet();
+                Require(shaders.Contains("QuestCameraKit/CameraMapping/StereoPassthroughCameraMapping"), "Missing CameraMapping panel in shader gallery.");
+                Require(shaders.Contains("QuestCameraKit/CameraMapping/StereoPassthroughFrostedGlass"), "Missing FrostedGlass panel in shader gallery.");
+                Require(shaders.Contains("QuestCameraKit/CameraMapping/StereoPassthroughWavyPortal"), "Missing WavyPortal panel in shader gallery.");
+
+                // Verify QR scene uses New Input System UI module instead of legacy OVRInputModule
+                EditorSceneManager.OpenScene("Assets/Samples/3 QRCodeDetection/QRCodeDetection.unity", OpenSceneMode.Single);
+                Require(Object.FindAnyObjectByType<OVRInputModule>(FindObjectsInactive.Include) == null,
+                    "QRCodeDetection must not rely on legacy OVRInputModule under New Input System.");
+                Require(Object.FindAnyObjectByType<InputSystemUIInputModule>(FindObjectsInactive.Include) != null,
+                    "QRCodeDetection must include InputSystemUIInputModule.");
+
+                Debug.Log("PASS: All 6 headset scene contracts (Passthrough, Depth, ObjectDetector, Shaders, QR) verified.");
+            }
+            finally
+            {
+                if (!string.IsNullOrEmpty(previousScene) && File.Exists(Path.Combine(Application.dataPath, "../", previousScene)))
+                {
+                    EditorSceneManager.OpenScene(previousScene, OpenSceneMode.Single);
+                }
+            }
         }
 
         private static void CheckNativeQrBounds()
@@ -95,17 +239,26 @@ namespace QuestCameraKit.Editor
                 "Assets/Samples/2 ObjectDetection/Resources/yolov9sentis.sentis");
             Require(asset, "The bundled detection model must import successfully.");
             var model = Unity.InferenceEngine.ModelLoader.Load(asset);
-            using var worker = new Unity.InferenceEngine.Worker(model, Unity.InferenceEngine.BackendType.CPU);
+            VerifyModelOnBackend(model, Unity.InferenceEngine.BackendType.CPU);
+            if (SystemInfo.supportsComputeShaders && !Application.isBatchMode)
+            {
+                VerifyModelOnBackend(model, Unity.InferenceEngine.BackendType.GPUCompute);
+            }
+        }
+
+        private static void VerifyModelOnBackend(Unity.InferenceEngine.Model model, Unity.InferenceEngine.BackendType backend)
+        {
+            using var worker = new Unity.InferenceEngine.Worker(model, backend);
             using var input = new Unity.InferenceEngine.Tensor<float>(
                 new Unity.InferenceEngine.TensorShape(1, 3, 640, 640), new float[3 * 640 * 640]);
             worker.Schedule(input);
-            Require(worker.PeekOutput(0) is Unity.InferenceEngine.Tensor<float>, "Coordinates must be floats.");
-            Require(worker.PeekOutput(1) is Unity.InferenceEngine.Tensor<int>, "Class IDs must be integers.");
+            Require(worker.PeekOutput(0) is Unity.InferenceEngine.Tensor<float>, $"{backend}: Coordinates must be floats.");
+            Require(worker.PeekOutput(1) is Unity.InferenceEngine.Tensor<int>, $"{backend}: Class IDs must be integers.");
             using var coords = ((Unity.InferenceEngine.Tensor<float>)worker.PeekOutput(0)).ReadbackAndClone();
             using var labels = ((Unity.InferenceEngine.Tensor<int>)worker.PeekOutput(1)).ReadbackAndClone();
-            Require(coords.shape.rank == 2 && coords.shape[1] >= 4, "Model coordinate shape changed.");
-            Require(coords.shape[0] == labels.shape.length, "Detection and label counts disagree.");
-            Debug.Log("PASS: bundled model executes on CPU and preserves the output contract (synthetic black input).");
+            Require(coords.shape.rank == 2 && coords.shape[1] >= 4, $"{backend}: Model coordinate shape changed.");
+            Require(coords.shape[0] == labels.shape.length, $"{backend}: Detection and label counts disagree.");
+            Debug.Log($"PASS: bundled model executes on {backend} and preserves the output contract (synthetic black input).");
         }
 
         public static void PreviewMenu()

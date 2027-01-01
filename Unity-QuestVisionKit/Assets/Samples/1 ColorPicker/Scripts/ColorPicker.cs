@@ -1,6 +1,10 @@
+using System.Collections;
 using Meta.XR;
+using QuestCameraKit;
 using Unity.Collections;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
 
 public enum SamplingMode
 {
@@ -26,6 +30,9 @@ public class ColorPicker : MonoBehaviour
     [SerializeField] private float minCorrection = 0.8f;
     [SerializeField] private float maxCorrection = 1.5f;
 
+    [Header("HUD")]
+    [SerializeField] private bool showColorHud = true;
+
     private float _prevCorrectionFactor = 1f;
     private Vector3? _lastHitPoint;
     private MaterialPropertyBlock _sampleProperties;
@@ -34,10 +41,19 @@ public class ColorPicker : MonoBehaviour
     private EnvironmentRaycastManager _raycastManager;
     private Vector2Int _cameraResolution;
 
+    private Canvas _hudCanvas;
+    private Image _swatchImage;
+    private Text _hudText;
+    private Color _lastColor = Color.white;
+    private bool _hasSampledColor;
+    private Camera _mainCamera;
+
     private void Start()
     {
+        QuestPermissionHelper.RequestStartupCameraAndScenePermissionsOnce();
         cameraAccess = ResolveCameraAccess(cameraAccess);
-        _raycastManager = GetComponent<EnvironmentRaycastManager>();
+        _raycastManager = GetComponent<EnvironmentRaycastManager>() ?? FindAnyObjectByType<EnvironmentRaycastManager>(FindObjectsInactive.Include);
+        _mainCamera = Camera.main;
 
         if (!cameraAccess ||
             (samplingMode == SamplingMode.Environment && (!raySampleOrigin || !_raycastManager)) ||
@@ -55,6 +71,11 @@ public class ColorPicker : MonoBehaviour
         }
 
         SetupLineRenderer();
+        if (showColorHud)
+        {
+            CreateColorHud();
+            RefreshHud("Aim at a surface & press A to sample");
+        }
     }
 
     private static PassthroughCameraAccess ResolveCameraAccess(PassthroughCameraAccess configuredAccess)
@@ -68,12 +89,30 @@ public class ColorPicker : MonoBehaviour
 
     private void Update()
     {
+        var keyboard = Keyboard.current;
+        if (OVRInput.GetDown(OVRInput.Button.Two) || keyboard?.tabKey.wasPressedThisFrame == true)
+        {
+            ToggleSamplingMode();
+        }
+
         UpdateSamplingPoint();
 
-        if (OVRInput.GetUp(OVRInput.Button.One))
+        if (OVRInput.GetUp(OVRInput.Button.One) || keyboard?.spaceKey.wasPressedThisFrame == true)
         {
             PickColor();
         }
+
+        UpdateHudPose();
+    }
+
+    private void ToggleSamplingMode()
+    {
+        var next = samplingMode == SamplingMode.Environment ? SamplingMode.Manual : SamplingMode.Environment;
+        if (next == SamplingMode.Environment && (!raySampleOrigin || !_raycastManager)) return;
+        if (next == SamplingMode.Manual && !manualSamplingOrigin) return;
+
+        samplingMode = next;
+        RefreshHud(samplingMode == SamplingMode.Environment ? "Mode: Environment Ray" : "Mode: Manual Sphere");
     }
 
     private void UpdateSamplingPoint()
@@ -81,7 +120,8 @@ public class ColorPicker : MonoBehaviour
         if (samplingMode == SamplingMode.Environment)
         {
             Ray ray = new(raySampleOrigin.position, raySampleOrigin.forward);
-            var hitSuccess = _raycastManager.Raycast(ray, out var hit);
+            EnvironmentRaycastHit hit = default;
+            var hitSuccess = EnvironmentRaycastManager.IsSupported && _raycastManager && _raycastManager.Raycast(ray, out hit);
 
             if (lineRenderer)
             {
@@ -103,7 +143,11 @@ public class ColorPicker : MonoBehaviour
     {
         if (_lastHitPoint == null || !cameraAccess || !cameraAccess.IsPlaying)
         {
-            Debug.LogWarning("ColorPicker: Invalid sampling point or passthrough feed not ready.");
+            var reason = !cameraAccess || !cameraAccess.IsPlaying
+                ? "Passthrough camera not ready yet"
+                : "No surface hit under ray";
+            Debug.LogWarning($"ColorPicker: {reason}.");
+            RefreshHud(reason);
             return;
         }
 
@@ -111,6 +155,7 @@ public class ColorPicker : MonoBehaviour
         if (_cameraResolution == Vector2Int.zero || !TryGetPixelCoordinate(_lastHitPoint.Value, out var pixel))
         {
             Debug.LogWarning("ColorPicker: Unable to project sampling point onto the camera.");
+            RefreshHud("Point outside camera field of view");
             return;
         }
 
@@ -118,10 +163,13 @@ public class ColorPicker : MonoBehaviour
         if (!colors.IsCreated || colors.Length != _cameraResolution.x * _cameraResolution.y)
         {
             Debug.LogWarning("ColorPicker: Camera colors not ready.");
+            RefreshHud("Camera pixels not ready");
             return;
         }
 
         var color = SampleAndCorrectColor(pixel, colors, _cameraResolution);
+        _lastColor = color;
+        _hasSampledColor = true;
 
         if (_manualRenderer)
         {
@@ -130,6 +178,16 @@ public class ColorPicker : MonoBehaviour
             _sampleProperties.SetColor("_Color", color);
             _manualRenderer.SetPropertyBlock(_sampleProperties);
         }
+
+        StartCoroutine(PulseHaptics());
+        RefreshHud("Sampled!");
+    }
+
+    private IEnumerator PulseHaptics()
+    {
+        OVRInput.SetControllerVibration(0.25f, 0.2f, OVRInput.Controller.RTouch);
+        yield return new WaitForSecondsRealtime(0.06f);
+        OVRInput.SetControllerVibration(0f, 0f, OVRInput.Controller.RTouch);
     }
 
     private bool TryGetPixelCoordinate(Vector3 worldPoint, out Vector2Int pixel)
@@ -148,6 +206,7 @@ public class ColorPicker : MonoBehaviour
             return false;
         }
 
+        // PassthroughCameraAccess flips the texture vertically so viewport (0,0) = bottom-left matches row 0 of GetColors().
         pixel = new Vector2Int(
             Mathf.Clamp(Mathf.RoundToInt(viewport.x * (_cameraResolution.x - 1)), 0, _cameraResolution.x - 1),
             Mathf.Clamp(Mathf.RoundToInt(viewport.y * (_cameraResolution.y - 1)), 0, _cameraResolution.y - 1));
@@ -189,6 +248,78 @@ public class ColorPicker : MonoBehaviour
         }
 
         return count > 0 ? sum / count : 0f;
+    }
+
+    private void CreateColorHud()
+    {
+        var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        var root = new GameObject("ColorPickerHUD", typeof(RectTransform), typeof(Canvas), typeof(Image));
+        root.transform.SetParent(transform, false);
+        _hudCanvas = root.GetComponent<Canvas>();
+        _hudCanvas.renderMode = RenderMode.WorldSpace;
+        var rect = root.GetComponent<RectTransform>();
+        rect.sizeDelta = new Vector2(360, 108);
+        rect.localScale = Vector3.one * 0.00055f;
+        root.GetComponent<Image>().color = new Color(0.04f, 0.06f, 0.10f, 0.88f);
+
+        var swatchGo = new GameObject("Swatch", typeof(RectTransform), typeof(Image));
+        swatchGo.transform.SetParent(root.transform, false);
+        var swatchRect = swatchGo.GetComponent<RectTransform>();
+        swatchRect.anchorMin = new Vector2(0f, 0.5f);
+        swatchRect.anchorMax = new Vector2(0f, 0.5f);
+        swatchRect.pivot = new Vector2(0f, 0.5f);
+        swatchRect.anchoredPosition = new Vector2(14f, 0f);
+        swatchRect.sizeDelta = new Vector2(72f, 72f);
+        _swatchImage = swatchGo.GetComponent<Image>();
+        _swatchImage.color = _lastColor;
+
+        var txtGo = new GameObject("Info", typeof(RectTransform), typeof(Text));
+        txtGo.transform.SetParent(root.transform, false);
+        _hudText = txtGo.GetComponent<Text>();
+        _hudText.font = font;
+        _hudText.fontSize = 18;
+        _hudText.color = Color.white;
+        _hudText.supportRichText = true;
+        _hudText.alignment = TextAnchor.MiddleLeft;
+        _hudText.rectTransform.anchorMin = Vector2.zero;
+        _hudText.rectTransform.anchorMax = Vector2.one;
+        _hudText.rectTransform.offsetMin = new Vector2(100f, 8f);
+        _hudText.rectTransform.offsetMax = new Vector2(-12f, -8f);
+    }
+
+    private void RefreshHud(string status)
+    {
+        if (!_hudText) return;
+        if (_swatchImage) _swatchImage.color = _lastColor;
+        var modeLabel = samplingMode == SamplingMode.Environment ? "Env Ray" : "Manual";
+        if (_hasSampledColor)
+        {
+            var c32 = (Color32)_lastColor;
+            var hex = ColorUtility.ToHtmlStringRGB(_lastColor);
+            _hudText.text = $"<b>#{hex}</b>  <size=15><color=#A9BCD0>({modeLabel})</color></size>\n" +
+                            $"<size=15>RGB({c32.r}, {c32.g}, {c32.b})</size>\n" +
+                            $"<size=14><color=#74DEFF>{status}</color></size>";
+        }
+        else
+        {
+            _hudText.text = $"<b>Color Picker</b>  <size=15><color=#A9BCD0>({modeLabel})</color></size>\n" +
+                            $"<size=15><color=#74DEFF>{status}</color></size>\n" +
+                            "<size=13>A: sample   •   B: switch mode</size>";
+        }
+    }
+
+    private void UpdateHudPose()
+    {
+        if (!_hudCanvas) return;
+        var anchor = samplingMode == SamplingMode.Environment && raySampleOrigin ? raySampleOrigin : manualSamplingOrigin;
+        if (!anchor) return;
+
+        if (!_mainCamera) _mainCamera = Camera.main;
+        var pos = anchor.position + Vector3.up * 0.11f;
+        var rot = _mainCamera
+            ? Quaternion.LookRotation(pos - _mainCamera.transform.position, Vector3.up)
+            : anchor.rotation;
+        _hudCanvas.transform.SetPositionAndRotation(pos, rot);
     }
 
     private void SetupLineRenderer()

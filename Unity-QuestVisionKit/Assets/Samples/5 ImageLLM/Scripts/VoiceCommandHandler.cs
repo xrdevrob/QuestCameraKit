@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Linq;
 using Meta.XR;
-using Unity.Collections;
 using UnityEngine;
 
 namespace QuestCameraKit.OpenAI
@@ -11,10 +10,9 @@ namespace QuestCameraKit.OpenAI
         [SerializeField] private PassthroughCameraAccess cameraAccess;
         [SerializeField] private ImageOpenAIConnector imageConnector;
 
-        [Header("Image (For testing in Editor)")]
-        [Tooltip("Assign a dummy image for testing in the editor or if no webcam is available.")]
-        [SerializeField]
-        private Texture2D dummyImage;
+        [Header("Image (Fallback when camera feed is inactive)")]
+        [Tooltip("Optional fallback image used if PassthroughCameraAccess is not playing (e.g. Editor without Link/XR Sim).")]
+        [SerializeField] private Texture2D dummyImage;
 
         private SttManager _sttManager;
 
@@ -23,7 +21,7 @@ namespace QuestCameraKit.OpenAI
             _sttManager = FindFirstObjectByType<SttManager>();
             if (_sttManager == null)
             {
-                Debug.LogError("STTActivation not found in the scene.");
+                Debug.LogError("SttManager not found in the scene.");
                 return;
             }
 
@@ -47,25 +45,14 @@ namespace QuestCameraKit.OpenAI
         {
             Texture2D capturedTexture;
 
-            if (Application.isEditor || !TryResolveCameraAccess(out var access) || !access.IsPlaying)
+            if (!TryResolveCameraAccess(out var access) || !access.IsPlaying)
             {
-                if (dummyImage)
-                {
-                    capturedTexture = dummyImage;
-                }
-                else
-                {
-                    capturedTexture = new Texture2D(512, 512, TextureFormat.RGB24, false);
-                    var fillColor = Color.gray;
-                    var fillPixels = Enumerable.Repeat(fillColor, 512 * 512).ToArray();
-                    capturedTexture.SetPixels(fillPixels);
-                    capturedTexture.Apply();
-                }
+                capturedTexture = dummyImage ? dummyImage : CreateFallbackTexture();
             }
             else
             {
-                // Delay so we can avoid having our controller or hand in the image
-                yield return new WaitForSeconds(1.0f);
+                // Brief delay so controller/hand can move out of view before snapping a frame.
+                yield return new WaitForSeconds(0.5f);
                 yield return new WaitForEndOfFrame();
                 capturedTexture = CapturePassthroughFrame(access);
                 if (!capturedTexture)
@@ -75,21 +62,19 @@ namespace QuestCameraKit.OpenAI
                 }
             }
 
-            if (capturedTexture && capturedTexture != dummyImage)
-            {
-                // SendImage encodes before its first yield; it no longer needs the captured texture.
-                if (imageConnector) imageConnector.SendImage(capturedTexture, transcription);
-                Destroy(capturedTexture);
-                yield break;
-            }
-
             if (imageConnector)
             {
+                // SendImage encodes synchronously before its first yield, so temporary textures can be released right away.
                 imageConnector.SendImage(capturedTexture, transcription);
             }
             else
             {
                 Debug.LogError("ImageOpenAIConnector not assigned in VoiceCommandHandler.");
+            }
+
+            if (capturedTexture && capturedTexture != dummyImage)
+            {
+                Destroy(capturedTexture);
             }
         }
 
@@ -103,14 +88,13 @@ namespace QuestCameraKit.OpenAI
         private static Texture2D CreateFallbackTexture()
         {
             var texture = new Texture2D(512, 512, TextureFormat.RGB24, false);
-            var fillColor = Color.gray;
-            var fillPixels = Enumerable.Repeat(fillColor, 512 * 512).ToArray();
+            var fillPixels = Enumerable.Repeat(Color.gray, 512 * 512).ToArray();
             texture.SetPixels(fillPixels);
             texture.Apply();
             return texture;
         }
 
-        private Texture2D CapturePassthroughFrame(PassthroughCameraAccess access)
+        private static Texture2D CapturePassthroughFrame(PassthroughCameraAccess access)
         {
             var resolution = access.CurrentResolution;
             if (resolution == Vector2Int.zero)

@@ -88,11 +88,10 @@ Assets/Oculus/VR/Editor/Tools.meta
 imgui.ini
 
 **/Photon/
-**/TextMesh Pro/
-**/TextMesh Pro.meta
 Assets/Resources/OculusPlatformSettings.asset
+Assets/Resources/OculusPlatformSettings.asset.meta
 Assets/Resources/OVRPlatformToolSettings.asset
-ProjectSettings/QualitySettings.asset
+Assets/Resources/OVRPlatformToolSettings.asset.meta
 /.utmp/*
 *wit.asset
 *wit.asset.meta
@@ -135,5 +134,8 @@ Assets/Resources/DevAgentSettings.asset.meta
 Assets/Resources/OVRPlatformToolSettings.asset.meta
 Assets/Resources/PerformanceTestRunInfo.json*
 Assets/Resources/PerformanceTestRunSettings.json*
+Assets/Resources/QuestCameraKitLocalSecrets.json
+Assets/Resources/QuestCameraKitLocalSecrets.json.meta
+ProjectSettings/PackageManager.policy
 Assets/XR/Temp/
 Assets/XR/Temp.meta

@@ -44,8 +44,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8f9cd56199d074754966961f7917890b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  apiKey: YOUR_API_KEY
   recordingMaximum: 5
+  useCanvas: 1
   recordButton: {fileID: 0}
   transcriptionText: {fileID: 0}
   microphoneDropdown: {fileID: 0}
@@ -64,3 +64,6 @@ MonoBehaviour:
           m_StringArgument: 
           m_BoolArgument: 0
         m_CallState: 2
+  onRequestSent:
+    m_PersistentCalls:
+      m_Calls: []

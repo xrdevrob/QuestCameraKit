@@ -37,6 +37,11 @@ namespace Meta.XR.MRUtilityKitSamples.QRCodeDetection
 
         void Update()
         {
+            if (_canvas && !_canvas.worldCamera)
+            {
+                _canvas.worldCamera = Camera.main;
+            }
+
             if (_canvas && _canvas.worldCamera)
             {
                 transform.rotation =
