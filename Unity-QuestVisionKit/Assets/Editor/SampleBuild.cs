@@ -16,12 +16,37 @@ namespace QuestCameraKit.Editor
         {
             var args = Environment.GetCommandLineArgs();
             var sceneName = Argument(args, "-sampleScene", "AllSamples");
+            var apk = Path.GetFullPath(Argument(args, "-apk", Path.Combine(Application.dataPath, "../../Builds", sceneName + ".apk")));
+            BuildScene(sceneName, apk);
+        }
+
+        public static void BuildSceneInteractive(string sceneName)
+        {
+            var defaultDir = Path.GetFullPath(Path.Combine(Application.dataPath, "../../Builds"));
+            Directory.CreateDirectory(defaultDir);
+            var apk = EditorUtility.SaveFilePanel($"Build Quest APK ({sceneName})", defaultDir, sceneName + ".apk", "apk");
+            if (string.IsNullOrEmpty(apk)) return;
+            try
+            {
+                BuildScene(sceneName, apk);
+                EditorUtility.RevealInFinder(apk);
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                EditorUtility.DisplayDialog("Build Failed", e.Message, "OK");
+            }
+        }
+
+        public static void BuildScene(string sceneName, string apk)
+        {
             var paths = AssetDatabase.FindAssets("t:Scene", new[] { "Assets/Samples" })
                 .Select(AssetDatabase.GUIDToAssetPath).Where(p => sceneName == "AllSamples"
                     ? Path.GetFileNameWithoutExtension(p) != "WebRTC-SingleClient"
                     : Path.GetFileNameWithoutExtension(p) == sceneName).OrderBy(p => p).ToArray();
-            if (paths.Length == 0 || (sceneName != "AllSamples" && paths.Length != 1)) throw new ArgumentException($"Expected exactly one sample scene named {sceneName}.");
-            var apk = Path.GetFullPath(Argument(args, "-apk", Path.Combine(Application.dataPath, "../../Builds", sceneName + ".apk")));
+            if (paths.Length == 0 || (sceneName != "AllSamples" && paths.Length != 1))
+                throw new ArgumentException($"Expected exactly one sample scene named {sceneName}.");
+
             Directory.CreateDirectory(Path.GetDirectoryName(apk));
             var originalId = PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android);
             var originalName = PlayerSettings.productName;
@@ -29,10 +54,12 @@ namespace QuestCameraKit.Editor
             {
                 PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android,
                     "com.xrdevrob.questcamerakit." + sceneName.Replace("-", "").ToLowerInvariant());
-                PlayerSettings.productName = "QuestCameraKit - " + sceneName;
+                PlayerSettings.productName = sceneName == "AllSamples" ? "QuestCameraKit" : "QuestCameraKit - " + sceneName;
                 PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
                 PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
-                PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
+                if (PlayerSettings.Android.targetSdkVersion == AndroidSdkVersions.AndroidApiLevelAuto)
+                    PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel34;
+
                 var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
                 {
                     scenes = paths,
