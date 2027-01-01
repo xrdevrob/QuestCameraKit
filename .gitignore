@@ -88,10 +88,10 @@ Assets/Oculus/VR/Editor/Tools.meta
 imgui.ini
 
 **/Photon/
-**/TextMesh Pro/
 Assets/Resources/OculusPlatformSettings.asset
+Assets/Resources/OculusPlatformSettings.asset.meta
 Assets/Resources/OVRPlatformToolSettings.asset
-ProjectSettings/QualitySettings.asset
+Assets/Resources/OVRPlatformToolSettings.asset.meta
 /.utmp/*
 
 **/ParrelSync
@@ -123,3 +123,7 @@ Assets/.avatar_sdk_sample_assets_importer.txt
 /*.log
 /scene-audit.txt
 /evidence/
+
+# Local private API keys / secrets (never commit!)
+**/QuestCameraKitLocalSecrets.json
+**/QuestCameraKitLocalSecrets.json.meta
