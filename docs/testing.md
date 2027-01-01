@@ -1,6 +1,6 @@
 # Building and testing QuestCameraKit
 
-Use **Unity 6000.3.12f1** with Android Build Support, its SDK/NDK and OpenJDK. Open `Unity-QuestVisionKit`, allow Package Manager to finish, and run `git lfs pull` if the clone contains unresolved assets. The packages are pinned; no separate sample package installation is required.
+Use **Unity 6000.3.29f1** with Android Build Support (Android SDK & NDK Tools and OpenJDK). Open `Unity-QuestVisionKit`, let Package Manager finish importing the pinned dependencies, and run `git lfs pull` if any binary assets appear as LFS pointers. No extra manual package installs are needed for QR tracking or WebRTC.
 
 ## Fast repository and Unity checks
 
@@ -11,7 +11,7 @@ python3 scripts/check_repo.py
 git diff --check
 ```
 
-Run the executable regression checks with the Unity executable for your platform:
+Inside Unity, you can run all checks from **`QuestCameraKit > Setup & Diagnostics`** or **`QuestCameraKit > Run Maintenance Checks`**. From the command line:
 
 ```sh
 Unity -batchmode -nographics -quit \
@@ -21,26 +21,59 @@ Unity -batchmode -nographics -quit \
   -logFile /absolute/path/checks.log
 ```
 
-These cover stereo PCM/WAV headers and samples, the bundled model's CPU output contract on a synthetic black input, command JSON escaping (including null and control characters), and native QR overlay transitions through absent/present/lost bounds. `MaintenanceChecks.CheckWavStereo` is the focused regression that failed before the stereo fix.
+The maintenance checks verify:
 
-Run `QuestCameraKit.Editor.MaintenanceChecks.AuditScenes` the same way to inspect all seven sample scenes for missing MonoBehaviours. Its `scene-audit.txt` is written at the repository root. It opens scenes without saving them.
+- Stereo PCM/WAV headers and interleaved sample preservation (`CheckWavStereo`).
+- Bundled YOLOv9 model import and output contract (`CheckModelContract`, CPU in batch mode and GPUCompute when supported in GUI Editor).
+- ImageLLM JSON escaping, model mapping, placeholder API key guard, and aspect-preserving resize (`1280x960 -> 768x576`).
+- `AndroidManifest.xml` declaring `UnityPlayerGameActivity`, `HEADSET_CAMERA`, `USE_SCENE`, and `RECORD_AUDIO`.
+- TextMesh Pro Essential Resources present (`TMP Settings` and default `LiberationSans SDF` font).
+- Headset sample scene contracts: single `OVRPassthroughLayer` per scene, no redundant `EnvironmentDepthManager` alongside OpenXR `EnvironmentRaycastManager`, Burst `CPU` default backend in `ObjectDetection`, all three stereo shader materials live in `CameraMappingForShaders.unity`, and `InputSystemUIInputModule` (no legacy `OVRInputModule`) in `QRCodeDetection.unity`.
+- Native MRUK QR overlay bounds handling (`CheckNativeQrBounds`).
+- `WEBRTC_ENABLED` compiling `WebRTCController` and the combined build containing all six headset samples.
 
-## Build one real sample for Quest
+Run `QuestCameraKit.Editor.MaintenanceChecks.AuditScenes` (or **`QuestCameraKit > Audit All Sample Scenes`**) to inspect all seven scenes for missing MonoBehaviours. It writes `scene-audit.txt` at the repository root without modifying scenes.
 
-The regular **Build and Run** scene list includes all six headset samples, starting with ColorPicker and its sample menu. Y opens/closes the menu, left thumbstick selects, and X loads a scene. The desktop receiving peer is excluded. The CLI helper defaults to `AllSamples` for a combined APK; pass a specific scene name to build one sample as an Android ARM64 IL2CPP development APK:
+## Build for Quest 3 / 3S
+
+**Build and Run** (or **`QuestCameraKit > Build Combined Quest APK`**) builds all six headset samples starting with `ColorPicker` and the Sample Hub (**Y** toggles the Hub, **Left Stick** or pointer selects, **X** or trigger/pinch opens).
+
+To build a combined or single-sample Android ARM64 IL2CPP development APK from the command line:
 
 ```sh
 Unity -batchmode -nographics -quit \
   -projectPath /absolute/path/QuestCameraKit/Unity-QuestVisionKit \
   -buildTarget Android \
   -executeMethod QuestCameraKit.Editor.SampleBuild.Build \
-  -sampleScene ColorPicker \
-  -apk /absolute/path/Builds/ColorPicker.apk \
+  -sampleScene AllSamples \
+  -apk /absolute/path/Builds/AllSamples.apk \
   -logFile /absolute/path/build.log
 ```
 
-Use `AllSamples` for the combined menu app, or `ObjectDetection`, `CameraMappingForShaders`, `ImageLLM`, `QRCodeDetection`, or `WebRTC-Quest` for the other headset samples. `WebRTC-SingleClient` is the receiving-peer scene. Development package IDs are `com.xrdevrob.questcamerakit.<lowercase-scene-name-without-hyphens>`; the helper restores the project's original application ID and product name afterward.
+Pass `AllSamples` or any headset scene name (`ColorPicker`, `ObjectDetection`, `QRCodeDetection`, `CameraMappingForShaders`, `ImageLLM`, `WebRTC-Quest`). `WebRTC-SingleClient` is the desktop receiving peer.
 
-On the headset, keep the device awake and unlocked, grant camera and spatial-data permissions, and exercise the sample itself. Verify actual content with known objects and QR codes in view. Confirm color sampling, marker alignment during head motion, stereo shader appearance, and controller/hand interactions on hardware.
+## On-device verification checklist
 
-ImageLLM additionally needs a private API key, microphone permission and network access. Use only a development key for local testing; do not serialize production credentials into an APK. A production integration should send authenticated requests through your own backend. WebRTC needs a reachable signaling server and another receiving peer. Camera-startup tests do not establish end-to-end cloud or peer-to-peer success.
+Keep the headset awake and unlocked, grant camera (`HEADSET_CAMERA`), spatial (`USE_SCENE`), and microphone (`RECORD_AUDIO`) permissions when prompted, and verify each workflow on hardware (or preview PCA via Horizon Link / Meta XR Simulator v85+):
+
+- **ColorPicker:** confirm raycast hit, live swatch/Hex HUD, haptic pulse, and **B** mode toggle.
+- **ObjectDetection:** confirm smooth 3D bounding markers stay aligned during head motion without flickering.
+- **QRCodeDetection:** confirm auto-permission prompt, decoded payload + bounding rect on a well-lit QR code, and trigger-clickable controller panel.
+- **CameraMappingForShaders:** confirm all 3 live stereo panels align with real-world perspective in both eyes.
+- **ImageLLM:** configure a private key via `QuestCameraKit > Setup & Diagnostics` (gitignored) or `adb push questcamerakit-ai.json`, record a spoken question, and verify transcription, Vision LLM reply, and TTS audio playback.
+- **WebRTC:** configure a reachable signaling server on both peers and verify live video frames arrive in `WebRTC-SingleClient`.
+
+### Automated sample launch via ADB / `metavr`
+
+When testing the combined `AllSamples.apk` over USB/ADB, you can launch directly into any sample scene (and optionally open the Sample Hub immediately) via Android Intent extras:
+
+```sh
+adb shell am start -n com.xrdevrob.questcamerakit.allsamples/com.unity3d.player.UnityPlayerGameActivity \
+  --es sample CameraMappingForShaders
+```
+
+Supported extras:
+- `--es sample <SceneName|1-6>` — loads `ColorPicker`, `ObjectDetection`, `QRCodeDetection`, `CameraMappingForShaders`, `ImageLLM`, or `WebRTC-Quest` on startup.
+- `--es openMenu true` — opens the Sample Hub overlay immediately on launch.
+
+Each scene emits structured `[QuestCameraKit] Status(t+2.5s / t+6.0s)` logcat lines reporting active permissions, live `PassthroughCameraAccess` stream resolutions, `EnvironmentRaycastManager.IsSupported`, `ObjectDetector` backend/inference counts, and MRUK QR tracking readiness.
