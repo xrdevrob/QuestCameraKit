@@ -2,8 +2,6 @@ Shader "QuestCameraKit/CameraMapping/StereoPassthroughFrostedGlass"
 {
     Properties
     {
-        _LeftTex("Left Texture", 2D) = "black" {}
-        _RightTex("Right Texture", 2D) = "black" {}
         _Tint("Tint", Color) = (0.92,0.96,1,1)
         _TintStrength("Tint Strength", Range(0, 1)) = 0.22
         _LeftUvOffset("Left UV Offset", Vector) = (0,0,0,0)
@@ -29,12 +27,7 @@ Shader "QuestCameraKit/CameraMapping/StereoPassthroughFrostedGlass"
             #pragma fragment frag
             #pragma multi_compile_instancing
 
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-
-            TEXTURE2D(_LeftTex);
-            SAMPLER(sampler_LeftTex);
-            TEXTURE2D(_RightTex);
-            SAMPLER(sampler_RightTex);
+            #include "StereoPassthroughCamera.hlsl"
 
             float4 _Tint;
             float _TintStrength;
@@ -43,20 +36,6 @@ Shader "QuestCameraKit/CameraMapping/StereoPassthroughFrostedGlass"
             float _RefractionNoiseScale;
             float _RefractionNoiseAmount;
             float _EdgeFeather;
-
-            float3 _LeftCameraPos;
-            float3 _RightCameraPos;
-            float4x4 _LeftCameraRotationMatrix;
-            float4x4 _RightCameraRotationMatrix;
-
-            float2 _LeftFocalLength;
-            float2 _RightFocalLength;
-            float2 _LeftPrincipalPoint;
-            float2 _RightPrincipalPoint;
-            float2 _LeftSensorResolution;
-            float2 _RightSensorResolution;
-            float2 _LeftCurrentResolution;
-            float2 _RightCurrentResolution;
             float2 _LeftUvOffset;
             float2 _RightUvOffset;
 
@@ -76,42 +55,11 @@ Shader "QuestCameraKit/CameraMapping/StereoPassthroughFrostedGlass"
             Varyings vert(Attributes IN)
             {
                 UNITY_SETUP_INSTANCE_ID(IN);
-
                 Varyings OUT;
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(OUT);
-
                 OUT.positionCS = TransformObjectToHClip(IN.positionOS.xyz);
                 OUT.worldPos = TransformObjectToWorld(IN.positionOS.xyz);
                 return OUT;
-            }
-
-            float4 ProjectToViewport(
-                float3 worldPos,
-                float3 cameraPos,
-                float4x4 inverseCameraRotation,
-                float2 focalLength,
-                float2 principalPoint,
-                float2 sensorResolution,
-                float2 currentResolution)
-            {
-                float3 localPos = mul(inverseCameraRotation, float4(worldPos - cameraPos, 1.0)).xyz;
-                if (localPos.z <= 0.0001)
-                {
-                    return float4(0.0, 0.0, 0.0, 0.0);
-                }
-
-                float2 sensorPoint = float2(
-                    (localPos.x / localPos.z) * focalLength.x + principalPoint.x,
-                    (localPos.y / localPos.z) * focalLength.y + principalPoint.y);
-
-                float2 scaleFactor = currentResolution / sensorResolution;
-                scaleFactor /= max(scaleFactor.x, scaleFactor.y);
-
-                float2 cropMin = sensorResolution * (1.0 - scaleFactor) * 0.5;
-                float2 cropSize = sensorResolution * scaleFactor;
-                float2 uv = (sensorPoint - cropMin) / cropSize;
-
-                return float4(uv, localPos.z, 1.0);
             }
 
             float hash12(float2 p)
@@ -121,50 +69,18 @@ Shader "QuestCameraKit/CameraMapping/StereoPassthroughFrostedGlass"
                 return frac((p3.x + p3.y) * p3.z);
             }
 
-            half4 SampleEye(int eyeIndex, float2 uv)
-            {
-                return eyeIndex == 0
-                    ? SAMPLE_TEXTURE2D(_LeftTex, sampler_LeftTex, uv)
-                    : SAMPLE_TEXTURE2D(_RightTex, sampler_RightTex, uv);
-            }
-
             half4 frag(Varyings IN) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(IN);
-
-                int eyeIndex = 0;
-                #if defined(UNITY_STEREO_INSTANCING_ENABLED) || defined(UNITY_STEREO_MULTIVIEW_ENABLED) || defined(UNITY_SINGLE_PASS_STEREO)
-                    eyeIndex = unity_StereoEyeIndex;
-                #else
-                    eyeIndex = (int)round(saturate(_PreviewEye));
-                #endif
-
-                float4 projected = eyeIndex == 0
-                    ? ProjectToViewport(
-                        IN.worldPos,
-                        _LeftCameraPos,
-                        _LeftCameraRotationMatrix,
-                        _LeftFocalLength,
-                        _LeftPrincipalPoint,
-                        _LeftSensorResolution,
-                        _LeftCurrentResolution)
-                    : ProjectToViewport(
-                        IN.worldPos,
-                        _RightCameraPos,
-                        _RightCameraRotationMatrix,
-                        _RightFocalLength,
-                        _RightPrincipalPoint,
-                        _RightSensorResolution,
-                        _RightCurrentResolution);
+                int eyeIndex = QckGetStereoEyeIndex(_PreviewEye);
+                float4 projected = QckProjectStereoWorldPos(IN.worldPos, eyeIndex, _LeftUvOffset, _RightUvOffset);
 
                 if (projected.w < 0.5)
                 {
-                    discard;
+                    return half4(_Tint.rgb * 0.25, 1.0);
                 }
 
                 float2 uv = projected.xy;
-                uv += (eyeIndex == 0) ? _LeftUvOffset : _RightUvOffset;
-
                 if (any(uv < 0.0) || any(uv > 1.0))
                 {
                     discard;
@@ -194,7 +110,7 @@ Shader "QuestCameraKit/CameraMapping/StereoPassthroughFrostedGlass"
 
                     if (all(sampleUv >= 0.0) && all(sampleUv <= 1.0))
                     {
-                        accum += SampleEye(eyeIndex, sampleUv).rgb * w;
+                        accum += QckSampleStereoEye(eyeIndex, sampleUv).rgb * w;
                         totalWeight += w;
                     }
                 }

@@ -125,8 +125,9 @@ namespace Meta.XR.MRUtilityKitSamples.QRCodeDetection
 
             QRCodeManager.RequestRequiredPermissions(hasPerms =>
             {
-                _icoHasPermissions.enabled = hasPerms;
-                _icoNoPermissions.enabled = !hasPerms;
+                if (!this) return;
+                if (_icoHasPermissions) _icoHasPermissions.enabled = hasPerms;
+                if (_icoNoPermissions) _icoNoPermissions.enabled = !hasPerms;
             });
         }
 

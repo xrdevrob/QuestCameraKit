@@ -136,6 +136,9 @@ namespace Meta.XR.MRUtilityKitSamples.QRCodeDetection
         [SerializeField]
         MRUK _mrukInstance;
 
+        [SerializeField]
+        bool _autoRequestPermissionOnStart = true;
+
         // non-serialized fields
 
         int _activeCount;
@@ -172,6 +175,20 @@ namespace Meta.XR.MRUtilityKitSamples.QRCodeDetection
             _mrukInstance.SceneSettings.TrackableRemoved.AddListener(OnTrackableRemoved);
         }
 
+        void Start()
+        {
+            if (_autoRequestPermissionOnStart && !HasPermissions)
+            {
+                RequestRequiredPermissions(granted =>
+                {
+                    if (granted && !TrackingEnabled)
+                    {
+                        TrackingEnabled = true;
+                    }
+                });
+            }
+        }
+
         void OnDisable()
         {
             if (_mrukInstance)
@@ -195,14 +212,21 @@ namespace Meta.XR.MRUtilityKitSamples.QRCodeDetection
 
             var log = $"{nameof(OnTrackableAdded)}: QRCode tracked!\nUUID={trackable.Anchor.Uuid}";
 
+            if (!_qrCodePrefab)
+            {
+                Log($"{nameof(OnTrackableAdded)}: QR code prefab is not assigned.", LogType.Error);
+                return;
+            }
+
             var instance = Instantiate(_qrCodePrefab, trackable.transform);
             var qrCode = instance.GetComponent<QRCode>();
-            qrCode.Initialize(trackable);
-            instance.GetComponent<Bounded2DVisualizer>().Initialize(trackable);
+            if (qrCode) qrCode.Initialize(trackable);
+            var visualizer = instance.GetComponent<Bounded2DVisualizer>();
+            if (visualizer) visualizer.Initialize(trackable);
 
             ++_activeCount;
 
-            Log($"{log}\nPayload={qrCode.PayloadText}");
+            Log($"{log}\nPayload={(qrCode ? qrCode.PayloadText : "(none)")}");
         }
 
         public void OnTrackableRemoved(MRUKTrackable trackable)
