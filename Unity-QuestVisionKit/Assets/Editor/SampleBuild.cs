@@ -11,13 +11,14 @@ namespace QuestCameraKit.Editor
     public static class SampleBuild
     {
         // Unity -batchmode -quit -buildTarget Android -executeMethod QuestCameraKit.Editor.SampleBuild.Build
-        //       -sampleScene ColorPicker -apk /absolute/path/ColorPicker.apk
+        //       -sampleScene ColorPicker -apk /absolute/path/ColorPicker.apk [-release]
         public static void Build()
         {
             var args = Environment.GetCommandLineArgs();
             var sceneName = Argument(args, "-sampleScene", "AllSamples");
             var apk = Path.GetFullPath(Argument(args, "-apk", Path.Combine(Application.dataPath, "../../Builds", sceneName + ".apk")));
-            BuildScene(sceneName, apk);
+            var release = Array.IndexOf(args, "-release") >= 0;
+            BuildScene(sceneName, apk, release);
         }
 
         public static void BuildSceneInteractive(string sceneName)
@@ -38,7 +39,7 @@ namespace QuestCameraKit.Editor
             }
         }
 
-        public static void BuildScene(string sceneName, string apk)
+        public static void BuildScene(string sceneName, string apk, bool release = false)
         {
             var paths = AssetDatabase.FindAssets("t:Scene", new[] { "Assets/Samples" })
                 .Select(AssetDatabase.GUIDToAssetPath).Where(p => sceneName == "AllSamples"
@@ -65,11 +66,11 @@ namespace QuestCameraKit.Editor
                     scenes = paths,
                     target = BuildTarget.Android,
                     locationPathName = apk,
-                    options = BuildOptions.Development
+                    options = release ? BuildOptions.None : BuildOptions.Development
                 });
                 if (report.summary.result != BuildResult.Succeeded)
                     throw new InvalidOperationException($"{sceneName} build failed: {report.summary.result}, {report.summary.totalErrors} errors.");
-                Debug.Log($"Built {sceneName}: {apk} ({report.summary.totalSize} bytes).");
+                Debug.Log($"Built {sceneName} ({(release ? "Release" : "Development")}): {apk} ({report.summary.totalSize} bytes).");
             }
             finally
             {

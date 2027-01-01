@@ -50,7 +50,7 @@ Unity -batchmode -nographics -quit \
   -logFile /absolute/path/build.log
 ```
 
-Pass `AllSamples` or any headset scene name (`ColorPicker`, `ObjectDetection`, `QRCodeDetection`, `CameraMappingForShaders`, `ImageLLM`, `WebRTC-Quest`). `WebRTC-SingleClient` is the desktop receiving peer.
+Pass `AllSamples` or any headset scene name (`ColorPicker`, `ObjectDetection`, `QRCodeDetection`, `CameraMappingForShaders`, `ImageLLM`, `WebRTC-Quest`). Add `-release` to produce a non-debuggable release APK (`BuildOptions.None`) instead of a development build. `WebRTC-SingleClient` is the desktop receiving peer.
 
 ## On-device verification checklist
 

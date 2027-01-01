@@ -17,6 +17,8 @@ Unity 6 samples for **Meta Quest 3** and **Quest 3S** powered by **Meta XR SDK /
 - **Git and Git LFS** plus network access for Unity Package Manager.
 
 > **Ready out of the box:** Native QR tracking (Meta MRUK), TextMesh Pro Essential Resources, Unity Inference Engine, and WebRTC are all pinned or bundled in the project. No NuGet, ZXing DLLs, manual TMP imports, or manifest edits are required.
+>
+> **Just want to try it on Quest 3 / 3S?** Download the prebuilt combined APK from [Releases](https://github.com/xrdevrob/QuestCameraKit/releases/latest) and sideload it with `adb install` or Meta Quest Developer Hub.
 
 ### Clone, open, build
 
