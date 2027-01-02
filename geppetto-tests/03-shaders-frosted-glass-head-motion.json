@@ -1,0 +1,33 @@
+{
+  "schema_version": 2,
+  "name": "Shaders gallery with Dual-Kawase Frosted Glass and head motion",
+  "description": "Navigate to CameraMappingForShaders via the Sample Hub, confirm Dual-Kawase frosted glass controller initializes cleanly, sweep head pose across the 3 live shader panels, and capture visual evidence.",
+  "timeout_seconds": 90,
+  "steps": [
+    {"id": "warmup", "do": "wait", "frames": 25},
+    {"id": "open-hub", "do": "press", "hand": "left", "input": "y/click"},
+    {"id": "hub-open", "expect": "log", "pattern": "\\[SampleMenu\\] Hub opened", "within_frames": 120},
+    {"id": "step-1-down", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, -0.85]},
+    {"id": "sel-1", "expect": "log", "pattern": "\\[SampleMenu\\] Selected 'ObjectDetection'", "within_frames": 90},
+    {"id": "step-1-rel", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, 0.0]},
+    {"id": "w1", "do": "wait", "frames": 4},
+    {"id": "step-2-down", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, -0.85]},
+    {"id": "sel-2", "expect": "log", "pattern": "\\[SampleMenu\\] Selected 'QRCodeDetection'", "within_frames": 90},
+    {"id": "step-2-rel", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, 0.0]},
+    {"id": "w2", "do": "wait", "frames": 4},
+    {"id": "step-3-down", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, -0.85]},
+    {"id": "sel-3", "expect": "log", "pattern": "\\[SampleMenu\\] Selected 'CameraMappingForShaders'", "within_frames": 90},
+    {"id": "step-3-rel", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, 0.0]},
+    {"id": "w3", "do": "wait", "frames": 4},
+    {"id": "open-shaders", "do": "press", "hand": "left", "input": "x/click"},
+    {"id": "loaded-shaders", "expect": "log", "pattern": "\\[SampleMenu\\] Scene loaded 'CameraMappingForShaders'", "within_frames": 300},
+    {"id": "kawase-ready", "expect": "log", "pattern": "\\[StereoCameraMappingController\\] Ready \\(.*kawaseBlur=True\\)", "within_frames": 180},
+    {"id": "shot-center", "do": "screenshot", "name": "01-shaders-frosted-glass-solo"},
+    {"id": "toggle-gallery", "do": "press", "hand": "right", "input": "a/click"},
+    {"id": "gallery-on", "expect": "log", "pattern": "\\[StereoCameraMappingController\\] Showcase mode: 3-Panel Gallery", "within_frames": 90},
+    {"id": "gallery-stays-on", "expect": "log", "pattern": "\\[StereoCameraMappingController\\] Showcase mode: Solo VisionOS Frosted Glass", "within_frames": 20, "absent": true},
+    {"id": "head-sweep-right", "do": "pose", "device": "head", "position": [0.25, 1.55, 0.15], "orientation": [0.0, -0.14, 0.0, 0.99], "over_frames": 24},
+    {"id": "shot-angled", "do": "screenshot", "name": "02-shaders-gallery-angled"},
+    {"id": "no-errors", "expect": "log", "pattern": "Shader error|NullReferenceException|InvalidOperationException", "within_frames": 25, "absent": true}
+  ]
+}

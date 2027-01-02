@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "name": "Sample Hub world-space ray click opens Camera Shaders",
+  "description": "Open the Sample Hub with Y, raise the right controller from the body to aim through the Camera Shaders button on the floating world-space panel, pull the trigger, and verify QuestUIRayInteractor clicks Sample_3 and loads CameraMappingForShaders.",
+  "timeout_seconds": 90,
+  "steps": [
+    {"id": "warmup", "do": "wait", "frames": 25},
+    {"id": "open-hub", "do": "press", "hand": "left", "input": "y/click"},
+    {"id": "hub-open", "expect": "log", "pattern": "\\[SampleMenu\\] Hub opened", "within_frames": 120},
+    {"id": "aim-shaders-btn", "do": "point", "hand": "right", "at": [0.50, 0.52], "from": "body", "distance": 1.15, "over_frames": 18, "settle_frames": 5},
+    {"id": "shot-aimed", "do": "screenshot", "name": "01-ray-aimed-at-shaders"},
+    {"id": "trigger-click", "do": "click", "hand": "right"},
+    {"id": "ray-clicked", "expect": "log", "pattern": "\\[QuestUIRayInteractor\\] Clicked 'Sample_3'", "within_frames": 120},
+    {"id": "shaders-loaded", "expect": "log", "pattern": "\\[SampleMenu\\] Scene loaded 'CameraMappingForShaders'", "within_frames": 300},
+    {"id": "no-exceptions", "expect": "log", "pattern": "NullReferenceException|InvalidOperationException", "within_frames": 25, "absent": true},
+    {"id": "shot-shaders", "do": "screenshot", "name": "02-shaders-opened-by-ray"}
+  ]
+}

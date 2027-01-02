@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "name": "ColorPicker mode toggle and pick trigger",
+  "description": "Press B on the right controller to toggle Environment -> Manual mode, confirm it stays toggled, toggle back to Environment, and press A to confirm pick handling reaches ColorPicker without exceptions.",
+  "timeout_seconds": 60,
+  "steps": [
+    {"id": "warmup", "do": "wait", "frames": 25},
+    {"id": "press-b-manual", "do": "press", "hand": "right", "input": "b/click"},
+    {"id": "mode-manual", "expect": "log", "pattern": "\\[ColorPicker\\] Mode: Manual", "within_frames": 120},
+    {"id": "stayed-manual", "expect": "log", "pattern": "\\[ColorPicker\\] Mode: Environment", "within_frames": 20, "absent": true},
+    {"id": "shot-manual", "do": "screenshot", "name": "01-colorpicker-manual"},
+    {"id": "press-b-env", "do": "press", "hand": "right", "input": "b/click"},
+    {"id": "mode-env", "expect": "log", "pattern": "\\[ColorPicker\\] Mode: Environment", "within_frames": 120},
+    {"id": "press-a-pick", "do": "press", "hand": "right", "input": "a/click"},
+    {"id": "pick-handled", "expect": "log", "pattern": "\\[ColorPicker\\] Pick skipped:|Sampled!", "within_frames": 120},
+    {"id": "no-exceptions", "expect": "log", "pattern": "NullReferenceException|InvalidOperationException", "within_frames": 20, "absent": true},
+    {"id": "shot-env", "do": "screenshot", "name": "02-colorpicker-env"}
+  ]
+}

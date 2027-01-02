@@ -14,6 +14,7 @@ namespace QuestCameraKit
         [SerializeField] private float maxRayDistance = 6f;
 
         private LineRenderer _rayLine;
+        private Transform _trackingSpace;
         private Transform _rightHandAnchor;
         private Transform _leftHandAnchor;
         private OVRHand _rightHand;
@@ -98,6 +99,7 @@ namespace QuestCameraKit
             var rig = FindAnyObjectByType<OVRCameraRig>();
             if (rig)
             {
+                _trackingSpace = rig.trackingSpace;
                 _rightHandAnchor = rig.rightControllerAnchor ? rig.rightControllerAnchor : rig.rightHandAnchor;
                 _leftHandAnchor = rig.leftControllerAnchor ? rig.leftControllerAnchor : rig.leftHandAnchor;
             }
@@ -135,7 +137,7 @@ namespace QuestCameraKit
             if (_rightHandAnchor && OVRInput.IsControllerConnected(OVRInput.Controller.RTouch))
             {
                 ray = new Ray(_rightHandAnchor.position, _rightHandAnchor.forward);
-                clicked = OVRInput.GetDown(OVRInput.RawButton.RIndexTrigger);
+                clicked = QuestXRInput.GetRightTriggerDown();
                 return true;
             }
 
@@ -150,7 +152,18 @@ namespace QuestCameraKit
             if (_leftHandAnchor && OVRInput.IsControllerConnected(OVRInput.Controller.LTouch))
             {
                 ray = new Ray(_leftHandAnchor.position, _leftHandAnchor.forward);
-                clicked = OVRInput.GetDown(OVRInput.RawButton.LIndexTrigger);
+                clicked = QuestXRInput.GetLeftTriggerDown();
+                return true;
+            }
+
+            // Standard OpenXR controller ray fallback (e.g., PuppetXR / desktop OpenXR runtimes).
+            if (QuestXRInput.TryGetOpenXRRay(true, _trackingSpace, out ray, out clicked))
+            {
+                return true;
+            }
+
+            if (QuestXRInput.TryGetOpenXRRay(false, _trackingSpace, out ray, out clicked))
+            {
                 return true;
             }
 
@@ -198,6 +211,7 @@ namespace QuestCameraKit
 
         private static void InvokeSelectable(Selectable selectable)
         {
+            Debug.Log($"[QuestUIRayInteractor] Clicked '{selectable.name}'");
             if (selectable is Button button)
             {
                 button.onClick?.Invoke();

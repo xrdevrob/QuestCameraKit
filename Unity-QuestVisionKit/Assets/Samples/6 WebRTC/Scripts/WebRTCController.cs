@@ -63,12 +63,13 @@ namespace QuestCameraKit.WebRTC
                 canvasRawImage.texture = _cameraTexture;
             }
 
-            var triggerStream = OVRInput.GetDown(OVRInput.Button.Start) || OVRInput.GetDown(OVRInput.Button.One);
+            var triggerStream = QuestXRInput.GetMenuDown() || QuestXRInput.GetButtonADown();
 #if UNITY_EDITOR
             triggerStream |= Keyboard.current?.spaceKey.wasPressedThisFrame == true;
 #endif
             if (triggerStream)
             {
+                Debug.Log("[WebRTCController] StartVideoTransmission requested");
                 _webRTCConnection.StartVideoTransmission();
             }
 

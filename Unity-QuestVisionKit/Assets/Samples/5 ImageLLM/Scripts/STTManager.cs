@@ -225,11 +225,15 @@ namespace QuestCameraKit.OpenAI
                 if (_time >= Mathf.Max(1, recordingMaximum)) EndRecording();
             }
 
-            var triggerRecord = OVRInput.GetDown(OVRInput.Button.Start) || OVRInput.GetDown(OVRInput.Button.One);
+            var triggerRecord = QuestXRInput.GetMenuDown() || QuestXRInput.GetButtonADown();
 #if UNITY_EDITOR
             triggerRecord |= Keyboard.current?.spaceKey.wasPressedThisFrame == true;
 #endif
-            if (triggerRecord) ToggleRecording();
+            if (triggerRecord)
+            {
+                Debug.Log($"[SttManager] Record toggled (recording={_isRecording})");
+                ToggleRecording();
+            }
         }
     }
 }

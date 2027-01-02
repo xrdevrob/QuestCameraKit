@@ -1,0 +1,56 @@
+{
+  "schema_version": 2,
+  "name": "Navigate all six headset samples via Sample Hub",
+  "description": "Step through every headset sample using real simulated Touch controller inputs (Y, thumbstick, X), verifying each scene loads cleanly without unhandled exceptions and saving left-eye screenshots.",
+  "timeout_seconds": 150,
+  "steps": [
+    {"id": "warmup", "do": "wait", "frames": 25},
+
+    {"id": "hub-1", "do": "press", "hand": "left", "input": "y/click"},
+    {"id": "hub-1-ok", "expect": "log", "pattern": "\\[SampleMenu\\] Hub opened", "within_frames": 120},
+    {"id": "down-od", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, -0.85]},
+    {"id": "sel-od", "expect": "log", "pattern": "\\[SampleMenu\\] Selected 'ObjectDetection'", "within_frames": 90},
+    {"id": "rel-od", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, 0.0]},
+    {"id": "open-od", "do": "press", "hand": "left", "input": "x/click"},
+    {"id": "ok-od", "expect": "log", "pattern": "\\[SampleMenu\\] Scene loaded 'ObjectDetection'", "within_frames": 300},
+    {"id": "shot-od", "do": "screenshot", "name": "01-object-detection"},
+
+    {"id": "hub-2", "do": "press", "hand": "left", "input": "y/click"},
+    {"id": "hub-2-ok", "expect": "log", "pattern": "\\[SampleMenu\\] Hub opened", "within_frames": 120},
+    {"id": "down-qr", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, -0.85]},
+    {"id": "sel-qr", "expect": "log", "pattern": "\\[SampleMenu\\] Selected 'QRCodeDetection'", "within_frames": 90},
+    {"id": "rel-qr", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, 0.0]},
+    {"id": "open-qr", "do": "press", "hand": "left", "input": "x/click"},
+    {"id": "ok-qr", "expect": "log", "pattern": "\\[SampleMenu\\] Scene loaded 'QRCodeDetection'", "within_frames": 300},
+    {"id": "no-tmp-nre", "expect": "log", "pattern": "NullReferenceException", "within_frames": 25, "absent": true},
+    {"id": "shot-qr", "do": "screenshot", "name": "02-qr-tracking"},
+
+    {"id": "hub-3", "do": "press", "hand": "left", "input": "y/click"},
+    {"id": "hub-3-ok", "expect": "log", "pattern": "\\[SampleMenu\\] Hub opened", "within_frames": 120},
+    {"id": "down-sh", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, -0.85]},
+    {"id": "sel-sh", "expect": "log", "pattern": "\\[SampleMenu\\] Selected 'CameraMappingForShaders'", "within_frames": 90},
+    {"id": "rel-sh", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, 0.0]},
+    {"id": "open-sh", "do": "press", "hand": "left", "input": "x/click"},
+    {"id": "ok-sh", "expect": "log", "pattern": "\\[SampleMenu\\] Scene loaded 'CameraMappingForShaders'", "within_frames": 300},
+    {"id": "shot-sh", "do": "screenshot", "name": "03-camera-shaders"},
+
+    {"id": "hub-4", "do": "press", "hand": "left", "input": "y/click"},
+    {"id": "hub-4-ok", "expect": "log", "pattern": "\\[SampleMenu\\] Hub opened", "within_frames": 120},
+    {"id": "down-llm", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, -0.85]},
+    {"id": "sel-llm", "expect": "log", "pattern": "\\[SampleMenu\\] Selected 'ImageLLM'", "within_frames": 90},
+    {"id": "rel-llm", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, 0.0]},
+    {"id": "open-llm", "do": "press", "hand": "left", "input": "x/click"},
+    {"id": "ok-llm", "expect": "log", "pattern": "\\[SampleMenu\\] Scene loaded 'ImageLLM'", "within_frames": 300},
+    {"id": "shot-llm", "do": "screenshot", "name": "04-image-llm"},
+
+    {"id": "hub-5", "do": "press", "hand": "left", "input": "y/click"},
+    {"id": "hub-5-ok", "expect": "log", "pattern": "\\[SampleMenu\\] Hub opened", "within_frames": 120},
+    {"id": "down-rtc", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, -0.85]},
+    {"id": "sel-rtc", "expect": "log", "pattern": "\\[SampleMenu\\] Selected 'WebRTC-Quest'", "within_frames": 90},
+    {"id": "rel-rtc", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, 0.0]},
+    {"id": "open-rtc", "do": "press", "hand": "left", "input": "x/click"},
+    {"id": "ok-rtc", "expect": "log", "pattern": "\\[SampleMenu\\] Scene loaded 'WebRTC-Quest'", "within_frames": 300},
+    {"id": "no-final-exc", "expect": "log", "pattern": "NullReferenceException|InvalidOperationException", "within_frames": 25, "absent": true},
+    {"id": "shot-rtc", "do": "screenshot", "name": "05-webrtc-quest"}
+  ]
+}

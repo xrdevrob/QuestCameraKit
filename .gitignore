@@ -123,6 +123,9 @@ Assets/.avatar_sdk_sample_assets_importer.txt
 /*.log
 /scene-audit.txt
 /evidence/
+/geppetto-runs/
+/geppetto-report/
+/geppetto-proposed/
 
 # Local private API keys / secrets (never commit!)
 **/QuestCameraKitLocalSecrets.json

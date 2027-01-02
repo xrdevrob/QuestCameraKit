@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "name": "Sample Hub toggle and switch to ObjectDetection",
+  "description": "Press Y on the left controller to open the Sample Hub, verify it stays open, move the left thumbstick down to ObjectDetection, press X, and confirm ObjectDetection loads with Split-NMS initialized.",
+  "timeout_seconds": 90,
+  "steps": [
+    {"id": "warmup", "do": "wait", "frames": 25},
+    {"id": "shot-initial", "do": "screenshot", "name": "01-initial-colorpicker"},
+    {"id": "press-y", "do": "press", "hand": "left", "input": "y/click"},
+    {"id": "hub-opened", "expect": "log", "pattern": "\\[SampleMenu\\] Hub opened", "within_frames": 120},
+    {"id": "hub-stayed-open", "expect": "log", "pattern": "\\[SampleMenu\\] Hub closed", "within_frames": 20, "absent": true},
+    {"id": "shot-hub", "do": "screenshot", "name": "02-sample-hub-open"},
+    {"id": "stick-down", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, -0.85]},
+    {"id": "selected-od", "expect": "log", "pattern": "\\[SampleMenu\\] Selected 'ObjectDetection'", "within_frames": 90},
+    {"id": "stick-release", "do": "input", "hand": "left", "input": "thumbstick", "value": [0.0, 0.0]},
+    {"id": "settle-stick", "do": "wait", "frames": 5},
+    {"id": "press-x", "do": "press", "hand": "left", "input": "x/click"},
+    {"id": "loading-od", "expect": "log", "pattern": "\\[SampleMenu\\] Loading scene 'ObjectDetection'", "within_frames": 120},
+    {"id": "loaded-od", "expect": "log", "pattern": "\\[SampleMenu\\] Scene loaded 'ObjectDetection'", "within_frames": 300},
+    {"id": "detector-init", "expect": "log", "pattern": "\\[ObjectDetector\\] Initialized \\(.*splitNms=True", "within_frames": 600},
+    {"id": "no-exceptions", "expect": "log", "pattern": "NullReferenceException|ArgumentException", "within_frames": 30, "absent": true},
+    {"id": "shot-od", "do": "screenshot", "name": "03-object-detection"}
+  ]
+}
