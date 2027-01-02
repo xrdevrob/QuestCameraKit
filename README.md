@@ -33,15 +33,7 @@ git lfs pull
 2. Open **`QuestCameraKit > Setup & Diagnostics`** in the Unity menu bar to verify readiness, optionally configure a gitignored local AI key, or trigger a one-click build.
 3. Connect your Quest 3 / 3S and choose **Build and Run** (or **`QuestCameraKit > Build Combined Quest APK`**).
 
-The combined APK bundles **all six headset samples** with an in-headset **Sample Hub** that requests camera and spatial permissions automatically, shows live permission and camera-feed status badges, and supports both Touch controllers and hand-tracking ray clicks.
-
-| Action | Quest controller / hands | Editor keyboard |
-| --- | --- | --- |
-| Show or hide Sample Hub | **Y** | **M** |
-| Choose sample | **Left thumbstick** or point & trigger / pinch | **↑ / ↓** or **1–6** |
-| Open sample | **X** or trigger / pinch button | **Enter** |
-
-![QuestCameraKit in-headset Sample Hub running over Quest 3 passthrough](Media/SampleHub-Quest3.jpg)
+The combined APK bundles **all six headset samples** with **hands-first** interaction: point and pinch to interact, and turn your left palm toward you (or use the left-hand menu pinch) to switch samples. Touch controllers are supported as an optional fallback.
 
 ## Editor Setup & Diagnostics
 
@@ -66,7 +58,7 @@ Scenes live in [`Unity-QuestVisionKit/Assets/Samples`](Unity-QuestVisionKit/Asse
 
 ### 1. Color picker
 
-Aim at any real-world surface and press **A** (or **Space** in Editor) to sample its color; press **B** (or **Tab**) to toggle between **Environment Raycast** and **Manual Sphere** modes. A floating HUD shows the live color swatch, `#RRGGBB` hex code, and RGB values with haptic confirmation on sample.
+Aim at any real-world surface with your hand and **index-pinch** (or press **A** / **Space**) to sample its color; **middle-pinch** (or press **B** / **Tab**) to toggle between **Environment Raycast** and **Manual** modes. A floating HUD follows your hand with the live color swatch, `#RRGGBB` hex code, and RGB values.
 
 ![Color picker sampling real-world surfaces](https://media.githubusercontent.com/media/xrdevrob/QuestCameraKit/befec3b/Media/ColorPicker_Environment.gif)
 
@@ -78,7 +70,7 @@ Runs the bundled YOLOv9 model with **Unity Inference Engine** using a **Split-NM
 
 ### 3. Native QR tracking
 
-Detects, decodes, and spatially tracks QR codes using **Meta MRUK `MRUKTrackable`** with **zero third-party decoder packages** (no NuGet, no ZXing DLLs). Spatial data permission is requested automatically on startup, TextMesh Pro Essential Resources are bundled for marker labels, and the controller-mounted status panel uses Unity's New Input System (`InputSystemUIInputModule`) for both controller trigger rays and hand pinch.
+Detects, decodes, and spatially tracks QR codes using **Meta MRUK `MRUKTrackable`** with **zero third-party decoder packages** (no NuGet, no ZXing DLLs). Spatial data permission is requested automatically on startup, TextMesh Pro Essential Resources are bundled for marker labels, and the hand-anchored status panel responds directly to hand-ray pinch (or controller trigger).
 
 See [Meta’s QR tracking guide](https://developers.meta.com/horizon/documentation/unity/unity-mr-utility-kit-qrcode-detection/) for supported QR versions and lighting guidance.
 
@@ -86,7 +78,7 @@ See [Meta’s QR tracking guide](https://developers.meta.com/horizon/documentati
 
 ### 4. Camera shaders
 
-Streams **both left and right passthrough cameras simultaneously** at a locked **90 FPS** (`Stale = 0`) on Quest 3 / 3S. Opens with a full-sized, visionOS-style **Frosted Glass** spatial panel (`1.40 m × 0.82 m`) in real stereo passthrough, and pressing **A** (or **Space** in Editor) toggles the 3-panel showcase side-by-side:
+Streams **both left and right passthrough cameras simultaneously** at a locked **90 FPS** (`Stale = 0`) on Quest 3 / 3S. Opens with a full-sized, visionOS-style **Frosted Glass** spatial panel (`1.40 m × 0.82 m`) in real stereo passthrough—**pinch** (or press **A** / **Space**) to toggle the 3-panel showcase side-by-side:
 
 1. **Optical Frosted Glass (90 FPS)** — camera-rate timestamp-gated **high-res `640×480` 2-stage separable 17-tap isotropic Gaussian** blur per eye (`DualKawaseBlur.shader`, preserving soft faded real-world outlines without downsampling blobs) paired with [`StereoPassthroughFrostedGlass.shader`](Unity-QuestVisionKit/Assets/Samples/4%20Shaders/Shaders/StereoPassthroughFrostedGlass.shader): neutral-warm frosted silica scattering, color vibrancy lift, continuous Apple squircle corners, 2-stage chamfered specular glass rim, subtle bevel refraction, and premultiplied alpha (`Blend One OneMinusSrcAlpha`) for zero passthrough bleed-through on Quest 3 Underlay Passthrough.
 2. **Stereo Camera Mapping** — tinted stereo projection aligned to the real world.
@@ -107,7 +99,7 @@ Record a spoken question, transcribe it, capture an aspect-preserving frame (`76
      ```sh
      adb push questcamerakit-ai.json /sdcard/Android/data/<package-id>/files/questcamerakit-ai.json
      ```
-2. Press **A**, **Menu/Start**, the on-canvas **Record** button (or **Space** in Editor) to start and stop recording.
+2. **Pinch** the on-canvas **Record** button—or index-pinch anywhere (fallback: **A**, **Menu**, or **Space** in Editor)—to start and stop recording.
 
 Keep real keys out of commits and distributed APKs. For production apps, proxy requests through your own backend.
 
@@ -119,7 +111,7 @@ Streams Quest passthrough camera video using Unity WebRTC `3.0.1`, SimpleWebRTC,
 
 1. Configure your WebSocket signaling server on **both peers** (in `WebRTC-Quest` under `[BuildingBlock] Camera Rig/TrackingSpace/CenterEyeAnchor/Client-STUNConnection`, and in `WebRTC-SingleClient`).
 2. Enable **WebSocket Connection Active** after replacing the placeholder URL.
-3. Run `WebRTC-Quest` on the headset and `WebRTC-SingleClient` on desktop, then press **A** or **Menu/Start** (or **Space** in Editor) to start video transmission.
+3. Run `WebRTC-Quest` on the headset and `WebRTC-SingleClient` on desktop, then **pinch** (or press **A** / **Menu** / **Space**) to start video transmission.
 
 See the [signaling setup tutorial](https://www.youtube.com/watch?v=-CwJTgt_Z3M).
 
@@ -155,8 +147,8 @@ git diff --check
 
 | Symptom | Check |
 | --- | --- |
-| Camera feed stays black | Accept `HEADSET_CAMERA` & `USE_SCENE` prompts (or open Sample Hub with **Y** and click **Grant Missing Permissions**), keep the headset awake/unlocked, and confirm you're on Quest 3 / 3S (or Horizon Link / Meta XR Simulator v85+). |
-| QR codes do not appear | Confirm Spatial Data permission is granted and tracking is enabled on the controller panel; point at a clear, well-lit QR code (v1–v10) with room tracking locked. |
+| Camera feed stays black | Accept `HEADSET_CAMERA` & `USE_SCENE` prompts (or open the left-palm Samples menu and pinch **Grant Missing Permissions**), keep the headset awake/unlocked, and confirm you're on Quest 3 / 3S (or Horizon Link / Meta XR Simulator v85+). |
+| QR codes do not appear | Confirm Spatial Data permission is granted and tracking is enabled on the hand status panel; point at a clear, well-lit QR code (v1–v10) with room tracking locked. |
 | ImageLLM says missing API key | Configure your private key in **`QuestCameraKit > Setup & Diagnostics`** (saved gitignored) or push `questcamerakit-ai.json` to `Application.persistentDataPath`. |
 | WebRTC does not connect | Replace the placeholder signaling URL on both peers, toggle **WebSocket Connection Active**, and confirm both devices can reach the signaling server. |
 | LFS assets missing after clone | Run `git lfs pull` and then `python3 scripts/check_repo.py`. |

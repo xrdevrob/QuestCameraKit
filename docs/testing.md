@@ -36,7 +36,7 @@ Run `QuestCameraKit.Editor.MaintenanceChecks.AuditScenes` (or **`QuestCameraKit 
 
 ## Build for Quest 3 / 3S
 
-**Build and Run** (or **`QuestCameraKit > Build Combined Quest APK`**) builds all six headset samples starting with `ColorPicker` and the Sample Hub (**Y** toggles the Hub, **Left Stick** or pointer selects, **X** or trigger/pinch opens).
+**Build and Run** (or **`QuestCameraKit > Build Combined Quest APK`**) builds all six headset samples with hands-first interaction (point and pinch to interact; turn your left palm toward you or pinch the left-hand menu gesture to switch samples; Touch controllers **Y / Stick / X** remain supported as an optional fallback).
 
 To build a combined or single-sample Android ARM64 IL2CPP development APK from the command line:
 
@@ -56,12 +56,12 @@ Pass `AllSamples` or any headset scene name (`ColorPicker`, `ObjectDetection`, `
 
 Keep the headset awake and unlocked, grant camera (`HEADSET_CAMERA`), spatial (`USE_SCENE`), and microphone (`RECORD_AUDIO`) permissions when prompted, and verify each workflow on hardware (or preview PCA via Horizon Link / Meta XR Simulator v85+):
 
-- **ColorPicker:** confirm raycast hit, live swatch/Hex HUD, haptic pulse, and **B** mode toggle.
+- **ColorPicker:** confirm hand-ray hit, live swatch/Hex HUD following your hand, index-pinch color sampling, and middle-pinch mode toggle.
 - **ObjectDetection:** confirm smooth 3D bounding markers stay aligned during head motion without flickering.
-- **QRCodeDetection:** confirm auto-permission prompt, decoded payload + bounding rect on a well-lit QR code, and trigger-clickable controller panel.
-- **CameraMappingForShaders:** confirm the large solo frosted glass window aligns cleanly with real-world perspective at 90 FPS in both eyes, and press **A** to toggle the 3-panel showcase (Mapping, Frosted Glass, Wavy Portal).
-- **ImageLLM:** configure a private key via `QuestCameraKit > Setup & Diagnostics` (gitignored) or `adb push questcamerakit-ai.json`, record a spoken question, and verify transcription, Vision LLM reply, and TTS audio playback.
-- **WebRTC:** configure a reachable signaling server on both peers and verify live video frames arrive in `WebRTC-SingleClient`.
+- **QRCodeDetection:** confirm auto-permission prompt, decoded payload + bounding rect on a well-lit QR code, and hand-ray pinch on the status panel.
+- **CameraMappingForShaders:** confirm the large solo frosted glass window aligns cleanly with real-world perspective at 90 FPS in both eyes, and pinch (or press **A**) to toggle the 3-panel showcase (Mapping, Frosted Glass, Wavy Portal).
+- **ImageLLM:** configure a private key via `QuestCameraKit > Setup & Diagnostics` (gitignored) or `adb push questcamerakit-ai.json`, pinch Record (or pinch anywhere), and verify transcription, Vision LLM reply, and TTS audio playback.
+- **WebRTC:** configure a reachable signaling server on both peers, pinch to start streaming, and verify live video frames arrive in `WebRTC-SingleClient`.
 
 ### Automated sample launch via ADB / `metavr`
 
