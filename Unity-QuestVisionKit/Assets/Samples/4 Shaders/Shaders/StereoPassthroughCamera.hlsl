@@ -11,6 +11,13 @@ SAMPLER(sampler_QCK_LeftTex);
 TEXTURE2D(_QCK_RightTex);
 SAMPLER(sampler_QCK_RightTex);
 
+// Pre-filtered Dual-Kawase blurred stereo feeds (updated only on new camera frames).
+TEXTURE2D(_QCK_LeftBlurTex);
+SAMPLER(sampler_QCK_LeftBlurTex);
+TEXTURE2D(_QCK_RightBlurTex);
+SAMPLER(sampler_QCK_RightBlurTex);
+float _QCK_BlurReady;
+
 float3 _QCK_LeftCameraPos;
 float3 _QCK_RightCameraPos;
 float4x4 _QCK_LeftCameraRotationMatrix;
@@ -111,6 +118,13 @@ half4 QckSampleStereoEye(int eyeIndex, float2 uv)
     return eyeIndex == 0
         ? SAMPLE_TEXTURE2D(_QCK_LeftTex, sampler_QCK_LeftTex, uv)
         : SAMPLE_TEXTURE2D(_QCK_RightTex, sampler_QCK_RightTex, uv);
+}
+
+half4 QckSampleStereoEyeBlur(int eyeIndex, float2 uv)
+{
+    return eyeIndex == 0
+        ? SAMPLE_TEXTURE2D(_QCK_LeftBlurTex, sampler_QCK_LeftBlurTex, uv)
+        : SAMPLE_TEXTURE2D(_QCK_RightBlurTex, sampler_QCK_RightBlurTex, uv);
 }
 
 #endif
