@@ -47,6 +47,7 @@ public class ColorPicker : MonoBehaviour
     private Color _lastColor = Color.white;
     private bool _hasSampledColor;
     private Camera _mainCamera;
+    private Transform _trackingSpace;
 
     private void Start()
     {
@@ -54,6 +55,8 @@ public class ColorPicker : MonoBehaviour
         cameraAccess = ResolveCameraAccess(cameraAccess);
         _raycastManager = GetComponent<EnvironmentRaycastManager>() ?? FindAnyObjectByType<EnvironmentRaycastManager>(FindObjectsInactive.Include);
         _mainCamera = Camera.main;
+        var rig = FindAnyObjectByType<OVRCameraRig>();
+        _trackingSpace = rig ? rig.trackingSpace : null;
 
         if (!cameraAccess ||
             (samplingMode == SamplingMode.Environment && (!raySampleOrigin || !_raycastManager)) ||
@@ -74,7 +77,7 @@ public class ColorPicker : MonoBehaviour
         if (showColorHud)
         {
             CreateColorHud();
-            RefreshHud("Aim at a surface & press A to sample");
+            RefreshHud("Aim with your hand & pinch to sample");
         }
     }
 
@@ -90,14 +93,14 @@ public class ColorPicker : MonoBehaviour
     private void Update()
     {
         var keyboard = Keyboard.current;
-        if (QuestXRInput.GetButtonBDown() || keyboard?.tabKey.wasPressedThisFrame == true)
+        if (QuestXRInput.GetSecondaryActionDown() || keyboard?.tabKey.wasPressedThisFrame == true)
         {
             ToggleSamplingMode();
         }
 
         UpdateSamplingPoint();
 
-        if (QuestXRInput.GetButtonAUp() || keyboard?.spaceKey.wasPressedThisFrame == true)
+        if (QuestXRInput.GetPrimaryActionUp() || keyboard?.spaceKey.wasPressedThisFrame == true)
         {
             PickColor();
         }
@@ -116,11 +119,44 @@ public class ColorPicker : MonoBehaviour
         RefreshHud(samplingMode == SamplingMode.Environment ? "Mode: Environment Ray" : "Mode: Manual Sphere");
     }
 
+    private bool TryGetActiveSamplingRay(out Ray ray)
+    {
+        // Hands-first: use tracked right or left hand pointer pose before controller anchor fallback.
+        if (QuestXRInput.TryGetHandPointerRay(true, _trackingSpace, out ray)) return true;
+        if (QuestXRInput.TryGetHandPointerRay(false, _trackingSpace, out ray)) return true;
+        if (raySampleOrigin)
+        {
+            ray = new Ray(raySampleOrigin.position, raySampleOrigin.forward);
+            return true;
+        }
+        ray = default;
+        return false;
+    }
+
+    private Vector3 GetActiveManualPoint()
+    {
+        if (QuestXRInput.TryGetHandRootPose(true, _trackingSpace, out var rightPose))
+        {
+            return rightPose.position + rightPose.rotation * new Vector3(0f, 0f, 0.09f);
+        }
+        if (QuestXRInput.TryGetHandRootPose(false, _trackingSpace, out var leftPose))
+        {
+            return leftPose.position + leftPose.rotation * new Vector3(0f, 0f, 0.09f);
+        }
+        return manualSamplingOrigin ? manualSamplingOrigin.position : Vector3.zero;
+    }
+
     private void UpdateSamplingPoint()
     {
         if (samplingMode == SamplingMode.Environment)
         {
-            Ray ray = new(raySampleOrigin.position, raySampleOrigin.forward);
+            if (!TryGetActiveSamplingRay(out var ray))
+            {
+                if (lineRenderer) lineRenderer.enabled = false;
+                _lastHitPoint = null;
+                return;
+            }
+
             EnvironmentRaycastHit hit = default;
             var hitSuccess = EnvironmentRaycastManager.IsSupported && _raycastManager && _raycastManager.Raycast(ray, out hit);
 
@@ -136,7 +172,7 @@ public class ColorPicker : MonoBehaviour
         else
         {
             if (lineRenderer) lineRenderer.enabled = false;
-            _lastHitPoint = manualSamplingOrigin.position;
+            _lastHitPoint = GetActiveManualPoint();
         }
     }
 
@@ -180,7 +216,10 @@ public class ColorPicker : MonoBehaviour
             _manualRenderer.SetPropertyBlock(_sampleProperties);
         }
 
-        StartCoroutine(PulseHaptics());
+        if (!QuestXRInput.IsUsingHands)
+        {
+            StartCoroutine(PulseHaptics());
+        }
         RefreshHud("Sampled!");
     }
 
@@ -305,21 +344,39 @@ public class ColorPicker : MonoBehaviour
         {
             _hudText.text = $"<b>Color Picker</b>  <size=15><color=#A9BCD0>({modeLabel})</color></size>\n" +
                             $"<size=15><color=#74DEFF>{status}</color></size>\n" +
-                            "<size=13>A: sample   •   B: switch mode</size>";
+                            "<size=13>Pinch: sample   •   Middle pinch: mode</size>";
         }
     }
 
     private void UpdateHudPose()
     {
         if (!_hudCanvas) return;
-        var anchor = samplingMode == SamplingMode.Environment && raySampleOrigin ? raySampleOrigin : manualSamplingOrigin;
-        if (!anchor) return;
+
+        Vector3 anchorPos;
+        Quaternion anchorRot;
+        if (QuestXRInput.TryGetHandRootPose(true, _trackingSpace, out var rightPose))
+        {
+            anchorPos = rightPose.position;
+            anchorRot = rightPose.rotation;
+        }
+        else if (QuestXRInput.TryGetHandRootPose(false, _trackingSpace, out var leftPose))
+        {
+            anchorPos = leftPose.position;
+            anchorRot = leftPose.rotation;
+        }
+        else
+        {
+            var anchor = samplingMode == SamplingMode.Environment && raySampleOrigin ? raySampleOrigin : manualSamplingOrigin;
+            if (!anchor) return;
+            anchorPos = anchor.position;
+            anchorRot = anchor.rotation;
+        }
 
         if (!_mainCamera) _mainCamera = Camera.main;
-        var pos = anchor.position + Vector3.up * 0.11f;
+        var pos = anchorPos + Vector3.up * 0.11f;
         var rot = _mainCamera
             ? Quaternion.LookRotation(pos - _mainCamera.transform.position, Vector3.up)
-            : anchor.rotation;
+            : anchorRot;
         _hudCanvas.transform.SetPositionAndRotation(pos, rot);
     }
 

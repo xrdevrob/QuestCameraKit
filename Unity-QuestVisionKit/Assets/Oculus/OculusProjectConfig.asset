@@ -15,7 +15,7 @@ MonoBehaviour:
   targetDeviceTypes: 0400000005000000
   allowOptional3DofHeadTracking: 0
   handTrackingSupport: 1
-  handTrackingFrequency: 0
+  handTrackingFrequency: 1
   anchorSupport: 1
   sharedAnchorSupport: 0
   renderModelSupport: 0

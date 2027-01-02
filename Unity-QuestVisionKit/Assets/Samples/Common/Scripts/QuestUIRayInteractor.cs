@@ -5,74 +5,108 @@ using UnityEngine.UI;
 namespace QuestCameraKit
 {
     /// <summary>
-    /// Lightweight controller and hand-tracking ray interactor for World Space uGUI Buttons and Toggles.
-    /// Works cleanly under Unity 6's New Input System without relying on legacy Input Manager or Interaction SDK.
-    /// Stays invisible unless pointing at an interactable world-space UI element.
+    /// Hands-first ray interactor for World Space uGUI Buttons and Toggles (with Touch controller
+    /// and OpenXR fallback). Runs before sample Update() scripts so pinching a UI control cleanly
+    /// clicks the button without leaking the pinch to background sample actions.
     /// </summary>
+    [DefaultExecutionOrder(-50)]
     public sealed class QuestUIRayInteractor : MonoBehaviour
     {
         [SerializeField] private float maxRayDistance = 6f;
 
         private LineRenderer _rayLine;
+        private Transform _reticle;
+        private Material _rayMaterial;
+        private Material _reticleMaterial;
         private Transform _trackingSpace;
         private Transform _rightHandAnchor;
         private Transform _leftHandAnchor;
-        private OVRHand _rightHand;
-        private OVRHand _leftHand;
         private Selectable _hovered;
-        private bool _wasRightPinching;
-        private bool _wasLeftPinching;
         private readonly Vector3[] _corners = new Vector3[4];
-        private readonly List<Selectable> _candidates = new();
         private float _nextAnchorSearchTime;
+
+        private static readonly Color IdleRayColor = new(0.65f, 0.90f, 1f, 0.85f);
+        private static readonly Color PinchRayColor = new(1f, 1f, 1f, 1f);
 
         private void Awake()
         {
+            var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+
             var lineGo = new GameObject("UI Ray");
             lineGo.transform.SetParent(transform, false);
             _rayLine = lineGo.AddComponent<LineRenderer>();
             _rayLine.useWorldSpace = true;
             _rayLine.positionCount = 2;
-            _rayLine.startWidth = 0.0035f;
-            _rayLine.endWidth = 0.0015f;
+            _rayLine.startWidth = 0.0028f;
+            _rayLine.endWidth = 0.0012f;
             _rayLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _rayLine.receiveShadows = false;
-            var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
             if (shader)
             {
-                var mat = new Material(shader);
-                mat.color = new Color(0.45f, 0.87f, 1f, 0.9f);
-                _rayLine.sharedMaterial = mat;
+                _rayMaterial = new Material(shader) { color = IdleRayColor };
+                _rayLine.sharedMaterial = _rayMaterial;
             }
             _rayLine.enabled = false;
+
+            var reticleGo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            reticleGo.name = "UI Ray Reticle";
+            reticleGo.transform.SetParent(transform, false);
+            reticleGo.transform.localScale = Vector3.one * 0.014f;
+            var col = reticleGo.GetComponent<Collider>();
+            if (col) Destroy(col);
+            var mr = reticleGo.GetComponent<MeshRenderer>();
+            if (mr)
+            {
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                if (shader)
+                {
+                    _reticleMaterial = new Material(shader) { color = IdleRayColor };
+                    mr.sharedMaterial = _reticleMaterial;
+                }
+            }
+            _reticle = reticleGo.transform;
+            _reticle.gameObject.SetActive(false);
         }
 
         private void OnDestroy()
         {
-            if (_rayLine && _rayLine.sharedMaterial)
-            {
-                Destroy(_rayLine.sharedMaterial);
-            }
+            if (_rayMaterial) Destroy(_rayMaterial);
+            if (_reticleMaterial) Destroy(_reticleMaterial);
         }
 
-        private void LateUpdate()
+        private void Update()
         {
             ResolveAnchorsIfNeeded();
-            if (!TryGetPointerRay(out var ray, out var triggerClicked))
+            if (!TryGetPointerRay(out var ray, out var clicked, out var holding, out var isHand))
             {
                 HideRay();
                 return;
             }
 
-            if (TryFindHoveredSelectable(ray, out var hitSelectable, out var hitPoint))
+            if (TryFindHoveredSelectable(ray, out var hitSelectable, out var hitPoint, out var hitNormal))
             {
                 _hovered = hitSelectable;
+                QuestXRInput.SetUiPointerHovering(true);
+
+                var col = holding ? PinchRayColor : IdleRayColor;
+                if (_rayMaterial) _rayMaterial.color = col;
+                if (_reticleMaterial) _reticleMaterial.color = col;
+
                 _rayLine.enabled = true;
                 _rayLine.SetPosition(0, ray.origin);
                 _rayLine.SetPosition(1, hitPoint);
 
-                if (triggerClicked)
+                if (_reticle)
                 {
+                    _reticle.gameObject.SetActive(true);
+                    _reticle.position = hitPoint + hitNormal * 0.002f;
+                    _reticle.localScale = Vector3.one * (holding ? 0.010f : 0.014f);
+                }
+
+                if (clicked)
+                {
+                    if (isHand) QuestXRInput.MarkUiPinchConsumed();
                     InvokeSelectable(hitSelectable);
                 }
             }
@@ -86,11 +120,12 @@ namespace QuestCameraKit
         {
             _hovered = null;
             if (_rayLine) _rayLine.enabled = false;
+            if (_reticle) _reticle.gameObject.SetActive(false);
         }
 
         private void ResolveAnchorsIfNeeded()
         {
-            if ((_rightHandAnchor && _leftHandAnchor) || Time.unscaledTime < _nextAnchorSearchTime)
+            if ((_trackingSpace && _rightHandAnchor && _leftHandAnchor) || Time.unscaledTime < _nextAnchorSearchTime)
             {
                 return;
             }
@@ -103,49 +138,37 @@ namespace QuestCameraKit
                 _rightHandAnchor = rig.rightControllerAnchor ? rig.rightControllerAnchor : rig.rightHandAnchor;
                 _leftHandAnchor = rig.leftControllerAnchor ? rig.leftControllerAnchor : rig.leftHandAnchor;
             }
-
-            var hands = FindObjectsByType<OVRHand>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
-            _rightHand = null;
-            _leftHand = null;
-            foreach (var hand in hands)
-            {
-                if (!hand) continue;
-                var handName = hand.name.ToLowerInvariant();
-                if (handName.Contains("right")) _rightHand = hand;
-                else if (handName.Contains("left")) _leftHand = hand;
-            }
         }
 
-        private bool TryGetPointerRay(out Ray ray, out bool clicked)
+        private bool TryGetPointerRay(out Ray ray, out bool clicked, out bool holding, out bool isHand)
         {
             clicked = false;
-            var rightPinching = _rightHand && _rightHand.IsTracked && _rightHand.GetFingerIsPinching(OVRHand.HandFinger.Index);
-            var leftPinching = _leftHand && _leftHand.IsTracked && _leftHand.GetFingerIsPinching(OVRHand.HandFinger.Index);
-            var rightPinchDown = rightPinching && !_wasRightPinching;
-            var leftPinchDown = leftPinching && !_wasLeftPinching;
-            _wasRightPinching = rightPinching;
-            _wasLeftPinching = leftPinching;
+            holding = false;
+            isHand = false;
 
-            if (_rightHand && _rightHand.IsTracked && _rightHand.IsPointerPoseValid)
+            // Hands-first: prioritize native Quest hand pointer rays (right hand, then left hand).
+            if (QuestXRInput.TryGetHandPointerRay(true, _trackingSpace, out ray))
             {
-                var pose = _rightHand.PointerPose;
-                ray = new Ray(pose.position, pose.forward);
-                clicked = rightPinchDown;
+                clicked = QuestXRInput.GetRightIndexPinchDown();
+                holding = QuestXRInput.IsRightIndexPinching;
+                isHand = true;
                 return true;
             }
 
+            if (QuestXRInput.TryGetHandPointerRay(false, _trackingSpace, out ray))
+            {
+                clicked = QuestXRInput.GetLeftIndexPinchDown();
+                holding = QuestXRInput.IsLeftIndexPinching;
+                isHand = true;
+                return true;
+            }
+
+            // Secondary fallback: Meta Touch controllers when hands are not tracked.
             if (_rightHandAnchor && OVRInput.IsControllerConnected(OVRInput.Controller.RTouch))
             {
                 ray = new Ray(_rightHandAnchor.position, _rightHandAnchor.forward);
                 clicked = QuestXRInput.GetRightTriggerDown();
-                return true;
-            }
-
-            if (_leftHand && _leftHand.IsTracked && _leftHand.IsPointerPoseValid)
-            {
-                var pose = _leftHand.PointerPose;
-                ray = new Ray(pose.position, pose.forward);
-                clicked = leftPinchDown;
+                holding = OVRInput.Get(OVRInput.RawButton.RIndexTrigger);
                 return true;
             }
 
@@ -153,6 +176,7 @@ namespace QuestCameraKit
             {
                 ray = new Ray(_leftHandAnchor.position, _leftHandAnchor.forward);
                 clicked = QuestXRInput.GetLeftTriggerDown();
+                holding = OVRInput.Get(OVRInput.RawButton.LIndexTrigger);
                 return true;
             }
 
@@ -171,13 +195,13 @@ namespace QuestCameraKit
             return false;
         }
 
-        private bool TryFindHoveredSelectable(Ray ray, out Selectable best, out Vector3 bestPoint)
+        private bool TryFindHoveredSelectable(Ray ray, out Selectable best, out Vector3 bestPoint, out Vector3 bestNormal)
         {
             best = null;
             bestPoint = default;
+            bestNormal = -ray.direction;
             var bestDistance = maxRayDistance;
 
-            _candidates.Clear();
             var selectables = Selectable.allSelectablesArray;
             for (var i = 0; i < selectables.Length; i++)
             {
@@ -194,7 +218,8 @@ namespace QuestCameraKit
                 var normal = Vector3.Cross(_corners[1] - _corners[0], _corners[3] - _corners[0]);
                 if (normal.sqrMagnitude < 1e-8f) continue;
 
-                var plane = new Plane(normal.normalized, _corners[0]);
+                var unitNormal = normal.normalized;
+                var plane = new Plane(unitNormal, _corners[0]);
                 if (!plane.Raycast(ray, out var dist) || dist <= 0.05f || dist >= bestDistance) continue;
 
                 var worldHit = ray.GetPoint(dist);
@@ -204,6 +229,7 @@ namespace QuestCameraKit
                 bestDistance = dist;
                 best = s;
                 bestPoint = worldHit;
+                bestNormal = Vector3.Dot(unitNormal, ray.direction) < 0f ? unitNormal : -unitNormal;
             }
 
             return best != null;

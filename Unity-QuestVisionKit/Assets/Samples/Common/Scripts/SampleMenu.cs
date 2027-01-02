@@ -23,7 +23,9 @@ namespace QuestCameraKit
         private Canvas _hintCanvas;
         private Text _hintText;
         private float _hintHideTime;
+        private Canvas _palmCanvas;
         private Camera _camera;
+        private Transform _trackingSpace;
         private int _selected;
         private bool _stickHeld;
         private bool _loading;
@@ -58,6 +60,7 @@ namespace QuestCameraKit
 
             BuildMenuCanvas();
             BuildHintCanvas();
+            BuildPalmMenuButton();
             SceneManager.sceneLoaded += SceneLoaded;
             Refresh();
         }
@@ -94,8 +97,29 @@ namespace QuestCameraKit
             headerRect.anchorMin = new Vector2(0f, 1f);
             headerRect.anchorMax = new Vector2(1f, 1f);
             headerRect.pivot = new Vector2(0.5f, 1f);
-            headerRect.anchoredPosition = new Vector2(0f, -24f);
-            headerRect.sizeDelta = new Vector2(-64f, 78f);
+            headerRect.anchoredPosition = new Vector2(-42f, -24f);
+            headerRect.sizeDelta = new Vector2(-148f, 78f);
+
+            // Hands-first Close button in top-right header
+            var closeGo = new GameObject("CloseHub", typeof(RectTransform), typeof(Image), typeof(Button));
+            closeGo.transform.SetParent(panel.transform, false);
+            var closeRect = closeGo.GetComponent<RectTransform>();
+            closeRect.anchorMin = new Vector2(1f, 1f);
+            closeRect.anchorMax = new Vector2(1f, 1f);
+            closeRect.pivot = new Vector2(1f, 1f);
+            closeRect.anchoredPosition = new Vector2(-28f, -24f);
+            closeRect.sizeDelta = new Vector2(96f, 44f);
+            var closeBg = closeGo.GetComponent<Image>();
+            closeBg.color = new Color(0.16f, 0.22f, 0.31f, 0.94f);
+            var closeBtn = closeGo.GetComponent<Button>();
+            closeBtn.targetGraphic = closeBg;
+            closeBtn.onClick.AddListener(() => SetHubVisible(false));
+            var closeLabel = CreateText(closeGo.transform, "CloseLabel", font, 19, TextAnchor.MiddleCenter, Color.white);
+            closeLabel.text = "<b>Close</b>";
+            closeLabel.rectTransform.anchorMin = Vector2.zero;
+            closeLabel.rectTransform.anchorMax = Vector2.one;
+            closeLabel.rectTransform.offsetMin = Vector2.zero;
+            closeLabel.rectTransform.offsetMax = Vector2.zero;
 
             // Permission & live camera status bar
             _statusText = CreateText(panel.transform, "StatusBar", font, 19, TextAnchor.MiddleLeft, new Color(0.82f, 0.89f, 0.96f, 1f));
@@ -195,6 +219,42 @@ namespace QuestCameraKit
             _hintCanvas.enabled = false;
         }
 
+        private void BuildPalmMenuButton()
+        {
+            var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            var palmGo = new GameObject("PalmSamplesButton", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster), typeof(Image), typeof(Button));
+            palmGo.transform.SetParent(transform, false);
+            _palmCanvas = palmGo.GetComponent<Canvas>();
+            _palmCanvas.renderMode = RenderMode.WorldSpace;
+            _palmCanvas.sortingOrder = 95;
+            var rect = palmGo.GetComponent<RectTransform>();
+            rect.sizeDelta = new Vector2(170f, 54f);
+            rect.localScale = Vector3.one * 0.00055f;
+            var bg = palmGo.GetComponent<Image>();
+            bg.color = new Color(0.06f, 0.12f, 0.20f, 0.92f);
+            var btn = palmGo.GetComponent<Button>();
+            btn.targetGraphic = bg;
+            btn.onClick.AddListener(() => SetHubVisible(true));
+            var label = CreateText(palmGo.transform, "PalmLabel", font, 20, TextAnchor.MiddleCenter, new Color(0.86f, 0.96f, 1f, 1f));
+            label.text = "<b>Samples</b>";
+            label.rectTransform.anchorMin = Vector2.zero;
+            label.rectTransform.anchorMax = Vector2.one;
+            label.rectTransform.offsetMin = Vector2.zero;
+            label.rectTransform.offsetMax = Vector2.zero;
+            _palmCanvas.enabled = false;
+        }
+
+        private void SetHubVisible(bool visible)
+        {
+            if (!_canvas || _canvas.enabled == visible) return;
+            _canvas.enabled = visible;
+            if (visible && _hintCanvas) _hintCanvas.enabled = false;
+            if (visible && _palmCanvas) _palmCanvas.enabled = false;
+            _stickHeld = true;
+            Refresh();
+            Debug.Log(_canvas.enabled ? "[SampleMenu] Hub opened" : "[SampleMenu] Hub closed");
+        }
+
         private static Text CreateText(Transform parent, string name, Font font, int size, TextAnchor anchor, Color color)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Text));
@@ -213,6 +273,8 @@ namespace QuestCameraKit
         private void SceneLoaded(Scene scene, LoadSceneMode mode)
         {
             _camera = Camera.main;
+            var rig = FindAnyObjectByType<OVRCameraRig>();
+            _trackingSpace = rig ? rig.trackingSpace : null;
             _selected = Mathf.Max(0, System.Array.IndexOf(_paths, scene.path));
             _loading = false;
 
@@ -228,7 +290,7 @@ namespace QuestCameraKit
             _canvas.enabled = _openMenuRequestedByIntent;
             if (!_canvas.enabled)
             {
-                ShowHint($"{Label(scene.path)}  •  Press Y (or M) for Sample Hub", 6f);
+                ShowHint($"{Label(scene.path)}  •  Look at left palm or pinch menu for Samples", 6f);
             }
             else if (_hintCanvas)
             {
@@ -400,13 +462,13 @@ namespace QuestCameraKit
         {
             return Path.GetFileNameWithoutExtension(scenePath) switch
             {
-                "ColorPicker" => "A / Trigger: sample color   •   B: toggle Environment/Manual mode",
+                "ColorPicker" => "Pinch (or A): sample color   •   Middle pinch (or B): switch ray/manual mode",
                 "ObjectDetection" => "Detects objects automatically   •   Look around to place 3D markers",
-                "CameraMappingForShaders" => "A: toggle Solo Frosted Glass / 3-Panel Gallery   •   Move around for stereo parallax",
-                "ImageLLM" => "A / Menu / Record btn: start or stop voice question (needs local API key)",
-                "WebRTC-Quest" => "A / Menu: start WebRTC video stream (needs signaling server)",
-                "QRCodeDetection" => "Look at any QR code   •   Trigger-click controller panel to toggle tracking",
-                _ => "Y: toggle Sample Hub"
+                "CameraMappingForShaders" => "Pinch (or A): toggle VisionOS Frosted Glass / 3-Panel Gallery",
+                "ImageLLM" => "Pinch Record (or pinch anywhere): start/stop voice question (needs local API key)",
+                "WebRTC-Quest" => "Pinch (or A): start WebRTC video stream (needs signaling server)",
+                "QRCodeDetection" => "Look at any QR code   •   Pinch hand panel to toggle tracking",
+                _ => "Left palm menu (or Y): toggle Sample Hub"
             };
         }
 
@@ -432,13 +494,9 @@ namespace QuestCameraKit
             if (_loading) return;
 
             var keyboard = Keyboard.current;
-            if (QuestXRInput.GetButtonYDown() || keyboard?.mKey.wasPressedThisFrame == true)
+            if (QuestXRInput.GetMenuToggleDown(_trackingSpace, _camera) || keyboard?.mKey.wasPressedThisFrame == true)
             {
-                _canvas.enabled = !_canvas.enabled;
-                if (_canvas.enabled && _hintCanvas) _hintCanvas.enabled = false;
-                _stickHeld = true;
-                Refresh();
-                Debug.Log(_canvas.enabled ? "[SampleMenu] Hub opened" : "[SampleMenu] Hub closed");
+                SetHubVisible(!_canvas.enabled);
             }
 
             if (_hintCanvas && _hintCanvas.enabled && Time.unscaledTime >= _hintHideTime)
@@ -505,6 +563,23 @@ namespace QuestCameraKit
                 var pos = _camera.transform.position + _camera.transform.forward * 1.1f + _camera.transform.up * 0.24f;
                 _hintCanvas.transform.SetPositionAndRotation(pos, _camera.transform.rotation);
             }
+
+            if (_palmCanvas)
+            {
+                Pose leftPose = default;
+                var showPalm = (!_canvas || !_canvas.enabled) &&
+                               QuestXRInput.IsLeftPalmFacingCamera(_trackingSpace, _camera) &&
+                               QuestXRInput.TryGetHandRootPose(false, _trackingSpace, out leftPose);
+                _palmCanvas.enabled = showPalm;
+                if (showPalm)
+                {
+                    _palmCanvas.worldCamera = _camera;
+                    var toCam = (_camera.transform.position - leftPose.position).normalized;
+                    var pos = leftPose.position + Vector3.up * 0.065f + toCam * 0.045f;
+                    var rot = Quaternion.LookRotation(pos - _camera.transform.position, Vector3.up);
+                    _palmCanvas.transform.SetPositionAndRotation(pos, rot);
+                }
+            }
         }
 
         private void Refresh()
@@ -533,7 +608,7 @@ namespace QuestCameraKit
             if (_controlsText)
             {
                 _controlsText.text = $"<color=#D6E6F7>{ControlsHint(activePath)}</color>\n" +
-                                     "<size=16>Hub: <b>Y</b> toggle  •  <b>L-Stick / Ray</b> select  •  <b>X / Trigger</b> open  •  Editor: <b>M, ↑/↓, 1-6, Enter</b></size>";
+                                     "<size=16>Hands: <b>Point & Pinch</b> to select  •  <b>Left palm menu</b> toggles hub  •  Controllers: <b>Y / Stick / X</b></size>";
             }
 
             RefreshStatus();

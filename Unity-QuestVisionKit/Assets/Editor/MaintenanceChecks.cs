@@ -149,8 +149,9 @@ namespace QuestCameraKit.Editor
             Require(xml.Contains("com.unity3d.player.UnityPlayerGameActivity"), "AndroidManifest must use UnityPlayerGameActivity.");
             Require(xml.Contains("horizonos.permission.HEADSET_CAMERA"), "AndroidManifest must declare HEADSET_CAMERA.");
             Require(xml.Contains("com.oculus.permission.USE_SCENE"), "AndroidManifest must declare USE_SCENE.");
+            Require(xml.Contains("com.oculus.permission.HAND_TRACKING"), "AndroidManifest must declare HAND_TRACKING.");
             Require(xml.Contains("android.permission.RECORD_AUDIO"), "AndroidManifest must declare RECORD_AUDIO.");
-            Debug.Log("PASS: AndroidManifest declares GameActivity and required camera/spatial/mic permissions.");
+            Debug.Log("PASS: AndroidManifest declares GameActivity and required camera/spatial/hand/mic permissions.");
         }
 
         private static void CheckSampleSceneContracts()

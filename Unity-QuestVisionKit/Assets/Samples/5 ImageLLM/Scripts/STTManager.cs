@@ -66,7 +66,7 @@ namespace QuestCameraKit.OpenAI
             }
             else
             {
-                SetStatus($"Ready ({_imageOpenAIConnector.ActiveVisionModel}). Press A, Menu, or Record to ask a question.");
+                SetStatus($"Ready ({_imageOpenAIConnector.ActiveVisionModel}). Pinch Record (or pinch anywhere) to ask a question.");
             }
         }
 
@@ -225,7 +225,7 @@ namespace QuestCameraKit.OpenAI
                 if (_time >= Mathf.Max(1, recordingMaximum)) EndRecording();
             }
 
-            var triggerRecord = QuestXRInput.GetMenuDown() || QuestXRInput.GetButtonADown();
+            var triggerRecord = QuestXRInput.GetPrimaryActionDown() || QuestXRInput.GetMenuDown();
 #if UNITY_EDITOR
             triggerRecord |= Keyboard.current?.spaceKey.wasPressedThisFrame == true;
 #endif

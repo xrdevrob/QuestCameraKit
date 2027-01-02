@@ -170,7 +170,7 @@ namespace QuestCameraKit.CameraMapping
 
         private void Update()
         {
-            if (QuestXRInput.GetButtonADown() || Keyboard.current?.spaceKey.wasPressedThisFrame == true)
+            if (QuestXRInput.GetPrimaryActionDown() || Keyboard.current?.spaceKey.wasPressedThisFrame == true)
             {
                 ToggleShowcaseLayout();
             }
