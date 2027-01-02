@@ -1342,9 +1342,13 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   sentisModel: {fileID: 5022602860645237092, guid: 437372f7f3502304a9908210aee5b332, type: 3}
-  backend: 512
-  inferenceInterval: 0.08
-  kLayersPerFrame: 20
+  backend: 256
+  inferenceInterval: 0.03
+  kLayersPerFrame: 32
+  enableSplitGpuNms: 1
+  scoreThreshold: 0.25
+  iouThreshold: 0.45
+  maxDetections: 32
 --- !u!4 &2003488193
 Transform:
   m_ObjectHideFlags: 0
