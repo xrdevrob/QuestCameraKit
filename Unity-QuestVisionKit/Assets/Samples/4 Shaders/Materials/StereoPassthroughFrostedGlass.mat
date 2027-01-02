@@ -22,26 +22,30 @@ Material:
   m_LockedProperties: 
   m_SavedProperties:
     serializedVersion: 3
-    m_TexEnvs:
-    - _LeftTex:
-        m_Texture: {fileID: 0}
-        m_Scale: {x: 1, y: 1}
-        m_Offset: {x: 0, y: 0}
-    - _RightTex:
-        m_Texture: {fileID: 0}
-        m_Scale: {x: 1, y: 1}
-        m_Offset: {x: 0, y: 0}
+    m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _BlurRadius: 0.006
-    - _EdgeFeather: 0.03
+    - _CornerRadius: 0.054
+    - _FallbackBlurRadius: 0.006
+    - _FresnelIntensity: 0.032
+    - _FresnelPower: 4.6
+    - _FrostAmount: 1
+    - _GlassExposure: 0.92
+    - _GlassFloor: 0.036
+    - _InnerDepthShadow: 0.044
     - _PreviewEye: 0
-    - _RefractionNoiseAmount: 0.0025
-    - _RefractionNoiseScale: 120
-    - _TintStrength: 0.22
+    - _RefractionStrength: 0.0022
+    - _RimBaseHighlight: 0.055
+    - _RimTopHighlight: 0.2
+    - _RimWidth: 0.0032
+    - _Saturation: 1.38
+    - _SpecularIntensity: 0.018
+    - _SpecularPower: 56
+    - _TintStrength: 0.125
     m_Colors:
+    - _EdgeTint: {r: 1, g: 0.992, b: 0.982, a: 1}
     - _LeftUvOffset: {r: 0, g: 0, b: 0, a: 0}
     - _RightUvOffset: {r: 0, g: 0, b: 0, a: 0}
-    - _Tint: {r: 0.92, g: 0.96, b: 1, a: 1}
+    - _Tint: {r: 1, g: 0.994, b: 0.986, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

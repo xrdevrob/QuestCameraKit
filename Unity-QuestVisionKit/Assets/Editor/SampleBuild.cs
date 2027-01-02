@@ -80,6 +80,78 @@ namespace QuestCameraKit.Editor
             }
         }
 
+        // Unity -batchmode -quit -buildTarget OSXUniversal -executeMethod QuestCameraKit.Editor.SampleBuild.BuildMacOS
+        //       -out /absolute/path/Builds/QuestCameraKit-macOS.app
+        public static void BuildMacOS()
+        {
+            var args = Environment.GetCommandLineArgs();
+            var output = Path.GetFullPath(Argument(args, "-out",
+                Path.Combine(Application.dataPath, "../../Builds/QuestCameraKit-macOS.app")));
+            var paths = AssetDatabase.FindAssets("t:Scene", new[] { "Assets/Samples" })
+                .Select(AssetDatabase.GUIDToAssetPath)
+                .Where(p => Path.GetFileNameWithoutExtension(p) != "WebRTC-SingleClient")
+                .OrderBy(p => p)
+                .ToArray();
+            if (paths.Length == 0)
+                throw new InvalidOperationException("No headset sample scenes found for macOS OpenXR build.");
+
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
+            var originalMicDesc = PlayerSettings.macOS.microphoneUsageDescription;
+            if (string.IsNullOrWhiteSpace(originalMicDesc))
+            {
+                PlayerSettings.macOS.microphoneUsageDescription = "Used by the Image + Voice AI sample to record spoken prompts.";
+            }
+
+            try
+            {
+                var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+                {
+                    scenes = paths,
+                    target = BuildTarget.StandaloneOSX,
+                    locationPathName = output,
+                    options = BuildOptions.Development
+                });
+                if (report.summary.result != BuildResult.Succeeded)
+                    throw new InvalidOperationException($"macOS OpenXR build failed: {report.summary.result}, {report.summary.totalErrors} errors.");
+
+                // Unity's OpenXR plugin loads "openxr_loader.dylib" from PlugIns, and MRUK looks for
+                // Contents/Plugins/ARM64/libmrutilitykitshared.dylib on Apple Silicon players.
+                CopyMacOpenXrAndMrukLibraries(output);
+                Debug.Log($"Built macOS OpenXR player: {output} ({report.summary.totalSize} bytes).");
+            }
+            finally
+            {
+                PlayerSettings.macOS.microphoneUsageDescription = originalMicDesc;
+            }
+        }
+
+        private static void CopyMacOpenXrAndMrukLibraries(string appBundlePath)
+        {
+            var plugins = Path.Combine(appBundlePath, "Contents", "PlugIns");
+            foreach (var source in new[]
+            {
+                Path.Combine(plugins, "ARM64", "libopenxr_loader.dylib"),
+                Path.Combine(plugins, "libopenxr_loader.dylib")
+            })
+            {
+                if (!File.Exists(source)) continue;
+                File.Copy(source, Path.Combine(plugins, "openxr_loader.dylib"), true);
+                break;
+            }
+
+            var mrukDylib = Directory.GetFiles(
+                Path.GetFullPath(Path.Combine(Application.dataPath, "../Library/PackageCache")),
+                "libmrutilitykitshared.dylib",
+                SearchOption.AllDirectories)
+                .FirstOrDefault(p => p.Contains("MacArm"));
+            if (!string.IsNullOrEmpty(mrukDylib))
+            {
+                var targetDir = Path.Combine(appBundlePath, "Contents", "Plugins", "ARM64");
+                Directory.CreateDirectory(targetDir);
+                File.Copy(mrukDylib, Path.Combine(targetDir, "libmrutilitykitshared.dylib"), true);
+            }
+        }
+
         private static string Argument(string[] args, string key, string fallback)
         {
             var index = Array.IndexOf(args, key);

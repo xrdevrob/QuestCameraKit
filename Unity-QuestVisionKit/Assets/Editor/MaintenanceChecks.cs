@@ -169,16 +169,18 @@ namespace QuestCameraKit.Editor
                         $"{scenePath} has an unneeded EnvironmentDepthManager alongside OpenXR EnvironmentRaycastManager.");
                 }
 
-                // Verify ObjectDetection uses Burst CPU backend (Quest 3 Vulkan maxGraphicsBufferSize < 282 MB GPU NMS buffer)
+                // Verify ObjectDetection uses GPUCompute with Split-NMS enabled (runs CNN backbone on Quest 3 GPU
+                // and threshold-first NMS on CPU to stay well under Adreno Vulkan's 128 MB compute buffer cap).
                 EditorSceneManager.OpenScene("Assets/Samples/2 ObjectDetection/ObjectDetection.unity", OpenSceneMode.Single);
                 var detector = Object.FindAnyObjectByType<ObjectDetector>(FindObjectsInactive.Include);
                 Require(detector != null, "ObjectDetection scene must contain an ObjectDetector.");
                 var serializedDetector = new SerializedObject(detector);
                 var backendVal = (BackendType)serializedDetector.FindProperty("backend").intValue;
-                Require(backendVal == BackendType.CPU,
-                    $"ObjectDetection must default to BackendType.CPU for Quest 3 compatibility (got {backendVal}).");
+                var splitNms = serializedDetector.FindProperty("enableSplitGpuNms").boolValue;
+                Require(backendVal == BackendType.GPUCompute && splitNms,
+                    $"ObjectDetection must use GPUCompute with Split-NMS enabled (got backend={backendVal}, splitNms={splitNms}).");
 
-                // Verify 3-panel live shader gallery
+                // Verify 3-panel live shader gallery, Dual-Kawase blur shader reference, and 90 Hz target refresh rate
                 EditorSceneManager.OpenScene("Assets/Samples/4 Shaders/CameraMappingForShaders.unity", OpenSceneMode.Single);
                 var shaders = Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None)
                     .Select(r => r.sharedMaterial ? r.sharedMaterial.shader.name : "")
@@ -186,6 +188,13 @@ namespace QuestCameraKit.Editor
                 Require(shaders.Contains("QuestCameraKit/CameraMapping/StereoPassthroughCameraMapping"), "Missing CameraMapping panel in shader gallery.");
                 Require(shaders.Contains("QuestCameraKit/CameraMapping/StereoPassthroughFrostedGlass"), "Missing FrostedGlass panel in shader gallery.");
                 Require(shaders.Contains("QuestCameraKit/CameraMapping/StereoPassthroughWavyPortal"), "Missing WavyPortal panel in shader gallery.");
+                var shaderController = Object.FindAnyObjectByType<CameraMapping.StereoCameraMappingController>(FindObjectsInactive.Include);
+                Require(shaderController != null, "CameraMappingForShaders must include StereoCameraMappingController.");
+                var serializedShaderCtrl = new SerializedObject(shaderController);
+                Require(serializedShaderCtrl.FindProperty("kawaseBlurShader").objectReferenceValue != null,
+                    "StereoCameraMappingController must serialize DualKawaseBlur shader so it is never stripped from builds.");
+                Require(serializedShaderCtrl.FindProperty("targetRefreshRate").floatValue >= 90f,
+                    "CameraMappingForShaders must target >= 90 Hz refresh rate.");
 
                 // Verify QR scene uses New Input System UI module instead of legacy OVRInputModule
                 EditorSceneManager.OpenScene("Assets/Samples/3 QRCodeDetection/QRCodeDetection.unity", OpenSceneMode.Single);
@@ -244,6 +253,58 @@ namespace QuestCameraKit.Editor
             {
                 VerifyModelOnBackend(model, Unity.InferenceEngine.BackendType.GPUCompute);
             }
+
+            // Verify Split-NMS graph rewrite and fast CPU NMS logic
+            var splitModel = Unity.InferenceEngine.ModelLoader.Load(asset);
+            Require(ObjectDetector.TryRewriteModelForSplitNms(splitModel),
+                "TryRewriteModelForSplitNms must rewrite the bundled YOLOv9 model cleanly.");
+            Require(splitModel.outputs.Count == 3,
+                $"Split-NMS model must expose 3 pre-NMS outputs (boxes, scores, classIds); got {splitModel.outputs.Count}.");
+            Require(!splitModel.layers.Any(l => l != null && l.GetType().Name.Contains("NonMaxSuppression")),
+                "Split-NMS model must not contain a NonMaxSuppression layer.");
+            VerifySplitNmsModelOnBackend(splitModel, Unity.InferenceEngine.BackendType.CPU);
+            if (SystemInfo.supportsComputeShaders && !Application.isBatchMode)
+            {
+                VerifySplitNmsModelOnBackend(splitModel, Unity.InferenceEngine.BackendType.GPUCompute);
+            }
+            CheckFastCpuNms();
+        }
+
+        private static void VerifySplitNmsModelOnBackend(Unity.InferenceEngine.Model model, Unity.InferenceEngine.BackendType backend)
+        {
+            using var worker = new Unity.InferenceEngine.Worker(model, backend);
+            using var input = new Unity.InferenceEngine.Tensor<float>(
+                new Unity.InferenceEngine.TensorShape(1, 3, 640, 640), new float[3 * 640 * 640]);
+            worker.Schedule(input);
+            using var boxes = ((Unity.InferenceEngine.Tensor<float>)worker.PeekOutput(0)).ReadbackAndClone();
+            using var scores = ((Unity.InferenceEngine.Tensor<float>)worker.PeekOutput(1)).ReadbackAndClone();
+            using var classIds = ((Unity.InferenceEngine.Tensor<int>)worker.PeekOutput(2)).ReadbackAndClone();
+            Require(boxes.shape.rank == 2 && boxes.shape[0] == 8400 && boxes.shape[1] == 4,
+                $"{backend} Split-NMS: expected [8400, 4] boxes, got {boxes.shape}.");
+            Require(scores.shape.length == 8400 && classIds.shape.length == 8400,
+                $"{backend} Split-NMS: expected 8400 scores & classIds, got {scores.shape.length} / {classIds.shape.length}.");
+            Debug.Log($"PASS: Split-NMS YOLOv9 backbone executes on {backend} ([8400, 4] boxes + 8400 scores/labels).");
+        }
+
+        private static void CheckFastCpuNms()
+        {
+            using var boxes = new Unity.InferenceEngine.Tensor<float>(new Unity.InferenceEngine.TensorShape(4, 4), new[]
+            {
+                100f, 100f, 50f, 50f, // box 0: high score
+                105f, 102f, 50f, 50f, // box 1: heavily overlaps box 0 (must be suppressed)
+                300f, 300f, 40f, 40f, // box 2: distinct object, medium score (must survive)
+                400f, 400f, 40f, 40f  // box 3: below threshold (must be filtered)
+            });
+            using var scores = new Unity.InferenceEngine.Tensor<float>(new Unity.InferenceEngine.TensorShape(4), new[] { 0.90f, 0.80f, 0.60f, 0.10f });
+            using var labels = new Unity.InferenceEngine.Tensor<int>(new Unity.InferenceEngine.TensorShape(4), new[] { 1, 1, 56, 2 });
+            var scratch = new System.Collections.Generic.List<int>();
+            var results = new System.Collections.Generic.List<Detection2D>();
+
+            var count = ObjectDetector.RunFastCpuNms(boxes, scores, labels, 0.25f, 0.45f, 32, scratch, results);
+            Require(count == 2, $"Expected 2 surviving detections after NMS, got {count}.");
+            Require(results[0].LabelId == 1 && results[0].Confidence > 0.89f, "Highest-confidence detection must come first.");
+            Require(results[1].LabelId == 56 && results[1].Confidence > 0.59f, "Non-overlapping detection must survive suppression.");
+            Debug.Log("PASS: Fast CPU NMS filters threshold, sorts descending, and suppresses overlapping boxes.");
         }
 
         private static void VerifyModelOnBackend(Unity.InferenceEngine.Model model, Unity.InferenceEngine.BackendType backend)

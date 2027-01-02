@@ -3,6 +3,26 @@ using System.Collections.Generic;
 using Meta.XR;
 using UnityEngine;
 
+public readonly struct Detection2D
+{
+    public readonly float CenterX;
+    public readonly float CenterY;
+    public readonly float Width;
+    public readonly float Height;
+    public readonly int LabelId;
+    public readonly float Confidence;
+
+    public Detection2D(float centerX, float centerY, float width, float height, int labelId, float confidence)
+    {
+        CenterX = centerX;
+        CenterY = centerY;
+        Width = width;
+        Height = height;
+        LabelId = labelId;
+        Confidence = confidence;
+    }
+}
+
 public class ObjectRenderer : MonoBehaviour
 {
     [Header("Camera & Raycast Settings")]
@@ -130,6 +150,71 @@ public class ObjectRenderer : MonoBehaviour
 
             var labelText = confidence >= 0f
                 ? $"{detectedLabel} ({confidence * 100f:F0}%)"
+                : detectedLabel.ToString();
+
+            UpsertMarker(detectedLabel, worldCenter, markerRotation, markerScale, labelText, now);
+        }
+
+        PruneExpiredMarkers(now);
+    }
+
+    public void RenderDetections(IReadOnlyList<Detection2D> detections, Pose? capturePose = null)
+    {
+        if (detections == null || !_cameraAccess || !_cameraAccess.IsPlaying || !_envRaycastManager || !EnvironmentRaycastManager.IsSupported || !markerPrefab)
+        {
+            return;
+        }
+
+        var camPose = capturePose ?? _cameraAccess.GetCameraPose();
+        var invCamRot = Quaternion.Inverse(camPose.rotation);
+        var now = Time.time;
+
+        for (var i = 0; i < detections.Count; i++)
+        {
+            var det = detections[i];
+            if (!Enum.IsDefined(typeof(YOLOv9Labels), det.LabelId)) continue;
+            var detectedLabel = (YOLOv9Labels)det.LabelId;
+
+            if (labelFilters is { Length: > 0 } && !Array.Exists(labelFilters, label => label == detectedLabel)) continue;
+            if (det.Confidence >= 0f && det.Confidence < minConfidence) continue;
+            if (!float.IsFinite(det.CenterX) || !float.IsFinite(det.CenterY) ||
+                !float.IsFinite(det.Width) || !float.IsFinite(det.Height) ||
+                det.Width <= 0f || det.Height <= 0f) continue;
+
+            var x1 = Mathf.Clamp01((det.CenterX - det.Width * 0.5f) / ModelInputSize);
+            var y1 = Mathf.Clamp01((det.CenterY - det.Height * 0.5f) / ModelInputSize);
+            var x2 = Mathf.Clamp01((det.CenterX + det.Width * 0.5f) / ModelInputSize);
+            var y2 = Mathf.Clamp01((det.CenterY + det.Height * 0.5f) / ModelInputSize);
+
+            var viewportRect = new Rect(x1, 1f - y2, Mathf.Max(0.001f, x2 - x1), Mathf.Max(0.001f, y2 - y1));
+
+            var centerRay = _cameraAccess.ViewportPointToRay(viewportRect.center, camPose);
+            if (!_envRaycastManager.Raycast(centerRay, out var centerHit)) continue;
+
+            var distance = Vector3.Distance(camPose.position, centerHit.point);
+            if (distance < 0.1f || distance > 12f) continue;
+
+            var worldCenter = centerRay.GetPoint(distance);
+            var viewNormal = (worldCenter - camPose.position).normalized;
+            if (viewNormal.sqrMagnitude < 1e-6f) continue;
+            var plane = new Plane(viewNormal, worldCenter);
+
+            var minRay = _cameraAccess.ViewportPointToRay(viewportRect.min, camPose);
+            var maxRay = _cameraAccess.ViewportPointToRay(viewportRect.max, camPose);
+            if (!plane.Raycast(minRay, out var dMin) || !plane.Raycast(maxRay, out var dMax)) continue;
+
+            var worldMin = minRay.GetPoint(dMin);
+            var worldMax = maxRay.GetPoint(dMax);
+            var minLocal = invCamRot * (worldMin - camPose.position);
+            var maxLocal = invCamRot * (worldMax - camPose.position);
+
+            var widthMeters = Mathf.Clamp(Mathf.Abs(maxLocal.x - minLocal.x), MinMarkerDimensionMeters, MaxMarkerDimensionMeters);
+            var heightMeters = Mathf.Clamp(Mathf.Abs(maxLocal.y - minLocal.y), MinMarkerDimensionMeters, MaxMarkerDimensionMeters);
+            var markerScale = new Vector3(widthMeters, heightMeters, 1f);
+            var markerRotation = Quaternion.LookRotation(viewNormal, Vector3.up);
+
+            var labelText = det.Confidence >= 0f
+                ? $"{detectedLabel} ({det.Confidence * 100f:F0}%)"
                 : detectedLabel.ToString();
 
             UpsertMarker(detectedLabel, worldCenter, markerRotation, markerScale, labelText, now);

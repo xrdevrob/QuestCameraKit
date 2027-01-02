@@ -167,7 +167,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &126396446
 Transform:
   m_ObjectHideFlags: 0
@@ -551,7 +551,7 @@ Transform:
   m_GameObject: {fileID: 416003082}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 1.35, z: 1.45}
+  m_LocalPosition: {x: 0, y: 1.44, z: 1.45}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -734,7 +734,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &803164610
 Transform:
   m_ObjectHideFlags: 0
@@ -1141,7 +1141,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &1022436278
 RectTransform:
   m_ObjectHideFlags: 0
@@ -1555,7 +1555,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 0.62, y: 0.46, z: 1}
+  m_LocalScale: {x: 1.4, y: 0.82, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 231958830}
@@ -1929,6 +1929,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   leftCameraAccess: {fileID: 1731017031}
   rightCameraAccess: {fileID: 1731017032}
+  targetRefreshRate: 90
+  enableKawaseBlur: 1
+  kawaseBlurShader: {fileID: 4800000, guid: 26249779266aa4f7d89791d2fc7d2a50, type: 3}
+  blurSpread: 1.45
+  downsampleDivider: 2
   leftUvOffsetX: 0
   leftUvOffsetY: 0
   rightUvOffsetX: 0

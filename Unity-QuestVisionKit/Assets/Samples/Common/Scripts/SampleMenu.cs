@@ -235,6 +235,7 @@ namespace QuestCameraKit
                 _hintCanvas.enabled = false;
             }
             Refresh();
+            Debug.Log($"[SampleMenu] Scene loaded '{scene.name}' (hubVisible={IsVisible})");
 
             if (_diagnosticsCoroutine != null) StopCoroutine(_diagnosticsCoroutine);
             if (Debug.isDebugBuild)
@@ -245,44 +246,57 @@ namespace QuestCameraKit
 
         private bool TryHandleLaunchIntent(string currentScenePath)
         {
+            string sampleExtra = null;
 #if UNITY_ANDROID && !UNITY_EDITOR
             try
             {
                 using var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
                 using var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
                 using var intent = activity?.Call<AndroidJavaObject>("getIntent");
-                if (intent == null) return false;
-
-                var openMenuExtra = intent.Call<string>("getStringExtra", "openMenu");
-                if (string.Equals(openMenuExtra, "true", StringComparison.OrdinalIgnoreCase) || openMenuExtra == "1")
+                if (intent != null)
                 {
-                    _openMenuRequestedByIntent = true;
+                    var openMenuExtra = intent.Call<string>("getStringExtra", "openMenu");
+                    if (string.Equals(openMenuExtra, "true", StringComparison.OrdinalIgnoreCase) || openMenuExtra == "1")
+                    {
+                        _openMenuRequestedByIntent = true;
+                    }
+                    sampleExtra = intent.Call<string>("getStringExtra", "sample");
                 }
-
-                var sampleExtra = intent.Call<string>("getStringExtra", "sample");
-                if (string.IsNullOrWhiteSpace(sampleExtra)) return false;
-
-                var targetIndex = ResolveSampleIndex(sampleExtra.Trim());
-                if (targetIndex < 0 || targetIndex >= _paths.Length)
-                {
-                    Debug.LogWarning($"[QuestCameraKit] Launch intent requested unknown sample '{sampleExtra}'.");
-                    return false;
-                }
-
-                Debug.Log($"[QuestCameraKit] Launch intent selecting sample '{Path.GetFileNameWithoutExtension(_paths[targetIndex])}' (openMenu={_openMenuRequestedByIntent}).");
-                if (_paths[targetIndex] == currentScenePath) return false;
-
-                _selected = targetIndex;
-                _loading = true;
-                SceneManager.LoadSceneAsync(_paths[targetIndex], LoadSceneMode.Single);
-                return true;
             }
             catch (Exception e)
             {
                 Debug.LogWarning($"[QuestCameraKit] Could not read Android launch intent: {e.Message}");
             }
+#else
+            var args = Environment.GetCommandLineArgs();
+            for (var i = 0; i < args.Length; i++)
+            {
+                if (string.Equals(args[i], "-openMenu", StringComparison.OrdinalIgnoreCase))
+                {
+                    _openMenuRequestedByIntent = true;
+                }
+                else if (string.Equals(args[i], "-sample", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    sampleExtra = args[i + 1];
+                }
+            }
 #endif
-            return false;
+            if (string.IsNullOrWhiteSpace(sampleExtra)) return false;
+
+            var targetIndex = ResolveSampleIndex(sampleExtra.Trim());
+            if (targetIndex < 0 || targetIndex >= _paths.Length)
+            {
+                Debug.LogWarning($"[QuestCameraKit] Launch requested unknown sample '{sampleExtra}'.");
+                return false;
+            }
+
+            Debug.Log($"[QuestCameraKit] Launch intent selecting sample '{Path.GetFileNameWithoutExtension(_paths[targetIndex])}' (openMenu={_openMenuRequestedByIntent}).");
+            if (_paths[targetIndex] == currentScenePath) return false;
+
+            _selected = targetIndex;
+            _loading = true;
+            SceneManager.LoadSceneAsync(_paths[targetIndex], LoadSceneMode.Single);
+            return true;
         }
 
         private int ResolveSampleIndex(string token)
@@ -322,8 +336,10 @@ namespace QuestCameraKit
 
             var extras = "";
             var detector = FindAnyObjectByType<ObjectDetector>();
-            if (detector) extras += $" | ObjectDetector(backend={detector.ActiveBackend},inferences={detector.CompletedInferenceCount})";
+            if (detector) extras += $" | ObjectDetector(backend={detector.ActiveBackend},splitNms={detector.IsUsingSplitNms},inferences={detector.CompletedInferenceCount})";
             if (MRUK.Instance) extras += $" | MRUK(qrSupported={MRUK.Instance.QRCodeTrackingSupported},qrEnabled={MRUK.Instance.SceneSettings.TrackerConfiguration.QRCodeTrackingEnabled})";
+            var shaderCtrl = FindAnyObjectByType<CameraMapping.StereoCameraMappingController>();
+            if (shaderCtrl) extras += $" | Shaders(appliedHz={shaderCtrl.AppliedRefreshRate:F0},kawaseBlur={shaderCtrl.IsBlurReady})";
             var connector = FindAnyObjectByType<OpenAI.ImageOpenAIConnector>();
             if (connector) extras += $" | ImageLLM(model={connector.ActiveVisionModel},hasKey={connector.HasApiKey})";
             var webrtc = FindAnyObjectByType<WebRTC.WebRTCController>();
@@ -386,7 +402,7 @@ namespace QuestCameraKit
             {
                 "ColorPicker" => "A / Trigger: sample color   •   B: toggle Environment/Manual mode",
                 "ObjectDetection" => "Detects objects automatically   •   Look around to place 3D markers",
-                "CameraMappingForShaders" => "Move around the 3 live stereo panels (Mapping, Frosted Glass, Portal)",
+                "CameraMappingForShaders" => "A: toggle Solo Frosted Glass / 3-Panel Gallery   •   Move around for stereo parallax",
                 "ImageLLM" => "A / Menu / Record btn: start or stop voice question (needs local API key)",
                 "WebRTC-Quest" => "A / Menu: start WebRTC video stream (needs signaling server)",
                 "QRCodeDetection" => "Look at any QR code   •   Trigger-click controller panel to toggle tracking",
@@ -399,12 +415,15 @@ namespace QuestCameraKit
             if (_loading || index < 0 || index >= _paths.Length) return;
             _selected = index;
             _canvas.enabled = false;
+            var targetName = Path.GetFileNameWithoutExtension(_paths[_selected]);
             if (_paths[_selected] == SceneManager.GetActiveScene().path)
             {
+                Debug.Log($"[SampleMenu] Hub closed (staying on '{targetName}')");
                 Refresh();
                 return;
             }
             _loading = true;
+            Debug.Log($"[SampleMenu] Loading scene '{targetName}'");
             SceneManager.LoadSceneAsync(_paths[_selected], LoadSceneMode.Single);
         }
 
@@ -413,12 +432,13 @@ namespace QuestCameraKit
             if (_loading) return;
 
             var keyboard = Keyboard.current;
-            if (OVRInput.GetDown(OVRInput.RawButton.Y) || keyboard?.mKey.wasPressedThisFrame == true)
+            if (QuestXRInput.GetButtonYDown() || keyboard?.mKey.wasPressedThisFrame == true)
             {
                 _canvas.enabled = !_canvas.enabled;
                 if (_canvas.enabled && _hintCanvas) _hintCanvas.enabled = false;
                 _stickHeld = true;
                 Refresh();
+                Debug.Log(_canvas.enabled ? "[SampleMenu] Hub opened" : "[SampleMenu] Hub closed");
             }
 
             if (_hintCanvas && _hintCanvas.enabled && Time.unscaledTime >= _hintHideTime)
@@ -448,7 +468,7 @@ namespace QuestCameraKit
                 }
             }
 
-            var axis = OVRInput.Get(OVRInput.RawAxis2D.LThumbstick).y;
+            var axis = QuestXRInput.GetLeftThumbstick().y;
             var direction = keyboard?.downArrowKey.wasPressedThisFrame == true ? 1
                 : keyboard?.upArrowKey.wasPressedThisFrame == true ? -1 : 0;
             if (!_stickHeld && Mathf.Abs(axis) > 0.6f) direction = axis < 0 ? 1 : -1;
@@ -457,9 +477,10 @@ namespace QuestCameraKit
             {
                 _selected = (_selected + direction + _paths.Length) % _paths.Length;
                 Refresh();
+                Debug.Log($"[SampleMenu] Selected '{Path.GetFileNameWithoutExtension(_paths[_selected])}'");
             }
 
-            if (OVRInput.GetDown(OVRInput.RawButton.X) || keyboard?.enterKey.wasPressedThisFrame == true)
+            if (QuestXRInput.GetButtonXDown() || keyboard?.enterKey.wasPressedThisFrame == true)
             {
                 SelectAndOpen(_selected);
             }

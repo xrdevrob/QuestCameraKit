@@ -90,14 +90,14 @@ public class ColorPicker : MonoBehaviour
     private void Update()
     {
         var keyboard = Keyboard.current;
-        if (OVRInput.GetDown(OVRInput.Button.Two) || keyboard?.tabKey.wasPressedThisFrame == true)
+        if (QuestXRInput.GetButtonBDown() || keyboard?.tabKey.wasPressedThisFrame == true)
         {
             ToggleSamplingMode();
         }
 
         UpdateSamplingPoint();
 
-        if (OVRInput.GetUp(OVRInput.Button.One) || keyboard?.spaceKey.wasPressedThisFrame == true)
+        if (QuestXRInput.GetButtonAUp() || keyboard?.spaceKey.wasPressedThisFrame == true)
         {
             PickColor();
         }
@@ -112,6 +112,7 @@ public class ColorPicker : MonoBehaviour
         if (next == SamplingMode.Manual && !manualSamplingOrigin) return;
 
         samplingMode = next;
+        Debug.Log($"[ColorPicker] Mode: {samplingMode}");
         RefreshHud(samplingMode == SamplingMode.Environment ? "Mode: Environment Ray" : "Mode: Manual Sphere");
     }
 
@@ -146,7 +147,7 @@ public class ColorPicker : MonoBehaviour
             var reason = !cameraAccess || !cameraAccess.IsPlaying
                 ? "Passthrough camera not ready yet"
                 : "No surface hit under ray";
-            Debug.LogWarning($"ColorPicker: {reason}.");
+            Debug.LogWarning($"[ColorPicker] Pick skipped: {reason}.");
             RefreshHud(reason);
             return;
         }
