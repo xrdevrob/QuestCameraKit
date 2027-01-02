@@ -24,11 +24,11 @@ Unity -batchmode -nographics -quit \
 The maintenance checks verify:
 
 - Stereo PCM/WAV headers and interleaved sample preservation (`CheckWavStereo`).
-- Bundled YOLOv9 model import and output contract (`CheckModelContract`, CPU in batch mode and GPUCompute when supported in GUI Editor).
+- Bundled YOLOv9 model import, original output contract, Split-NMS pre-NMS graph rewrite (`[8400, 4]` boxes + 8400 scores & labels), and fast CPU NMS suppression unit test (`CheckModelContract`).
 - ImageLLM JSON escaping, model mapping, placeholder API key guard, and aspect-preserving resize (`1280x960 -> 768x576`).
 - `AndroidManifest.xml` declaring `UnityPlayerGameActivity`, `HEADSET_CAMERA`, `USE_SCENE`, and `RECORD_AUDIO`.
 - TextMesh Pro Essential Resources present (`TMP Settings` and default `LiberationSans SDF` font).
-- Headset sample scene contracts: single `OVRPassthroughLayer` per scene, no redundant `EnvironmentDepthManager` alongside OpenXR `EnvironmentRaycastManager`, Burst `CPU` default backend in `ObjectDetection`, all three stereo shader materials live in `CameraMappingForShaders.unity`, and `InputSystemUIInputModule` (no legacy `OVRInputModule`) in `QRCodeDetection.unity`.
+- Headset sample scene contracts: single `OVRPassthroughLayer` per scene, no redundant `EnvironmentDepthManager` alongside OpenXR `EnvironmentRaycastManager`, `GPUCompute` + Split-NMS in `ObjectDetection`, all three stereo shader materials + `DualKawaseBlur` shader reference + `90 Hz` target refresh rate in `CameraMappingForShaders.unity`, and `InputSystemUIInputModule` (no legacy `OVRInputModule`) in `QRCodeDetection.unity`.
 - Native MRUK QR overlay bounds handling (`CheckNativeQrBounds`).
 - `WEBRTC_ENABLED` compiling `WebRTCController` and the combined build containing all six headset samples.
 
@@ -59,7 +59,7 @@ Keep the headset awake and unlocked, grant camera (`HEADSET_CAMERA`), spatial (`
 - **ColorPicker:** confirm raycast hit, live swatch/Hex HUD, haptic pulse, and **B** mode toggle.
 - **ObjectDetection:** confirm smooth 3D bounding markers stay aligned during head motion without flickering.
 - **QRCodeDetection:** confirm auto-permission prompt, decoded payload + bounding rect on a well-lit QR code, and trigger-clickable controller panel.
-- **CameraMappingForShaders:** confirm all 3 live stereo panels align with real-world perspective in both eyes.
+- **CameraMappingForShaders:** confirm the large solo frosted glass window aligns cleanly with real-world perspective at 90 FPS in both eyes, and press **A** to toggle the 3-panel showcase (Mapping, Frosted Glass, Wavy Portal).
 - **ImageLLM:** configure a private key via `QuestCameraKit > Setup & Diagnostics` (gitignored) or `adb push questcamerakit-ai.json`, record a spoken question, and verify transcription, Vision LLM reply, and TTS audio playback.
 - **WebRTC:** configure a reachable signaling server on both peers and verify live video frames arrive in `WebRTC-SingleClient`.
 
@@ -76,4 +76,34 @@ Supported extras:
 - `--es sample <SceneName|1-6>` — loads `ColorPicker`, `ObjectDetection`, `QRCodeDetection`, `CameraMappingForShaders`, `ImageLLM`, or `WebRTC-Quest` on startup.
 - `--es openMenu true` — opens the Sample Hub overlay immediately on launch.
 
-Each scene emits structured `[QuestCameraKit] Status(t+2.5s / t+6.0s)` logcat lines reporting active permissions, live `PassthroughCameraAccess` stream resolutions, `EnvironmentRaycastManager.IsSupported`, `ObjectDetector` backend/inference counts, and MRUK QR tracking readiness.
+Each scene emits structured `[QuestCameraKit] Status(t+2.5s / t+6.0s)` logcat lines (in development builds) reporting active permissions, live `PassthroughCameraAccess` stream resolutions, `EnvironmentRaycastManager.IsSupported`, `ObjectDetector` backend/Split-NMS/inference counts, shader refresh rate/Kawase blur readiness, and MRUK QR tracking readiness.
+
+## Automated OpenXR tests with Geppetto & PuppetXR
+
+The repository includes an evidence-backed v2 test suite under [`geppetto-tests/`](../geppetto-tests) covering Sample Hub controller navigation, world-space ray clicking (`QuestUIRayInteractor`), ColorPicker mode toggling, the 3-panel Dual-Kawase shader gallery under head motion, and loading all six headset samples without exceptions. No extra Unity package is required in `manifest.json`.
+
+1. Build the macOS Standalone OpenXR player:
+
+```sh
+Unity -batchmode -nographics -quit \
+  -projectPath /absolute/path/QuestCameraKit/Unity-QuestVisionKit \
+  -buildTarget OSXUniversal \
+  -executeMethod QuestCameraKit.Editor.SampleBuild.BuildMacOS \
+  -out /absolute/path/QuestCameraKit/Builds/QuestCameraKit-macOS.app \
+  -logFile /absolute/path/macos-build.log
+```
+
+2. Validate and run the suite on PuppetXR:
+
+```sh
+geppetto validate geppetto-tests/
+geppetto run geppetto-tests/ \
+  --app Builds/QuestCameraKit-macOS.app \
+  --runtime ~/.local/opt/puppetxr-0.2.0/share/openxr/1/puppetxr.json \
+  --fresh-app --fixed-step \
+  --app-arg=-logFile --app-arg=/tmp/qck-geppetto.log \
+  --app-log /tmp/qck-geppetto.log
+geppetto report
+```
+
+Receipts, composited left-eye screenshots, and `junit.xml` are written to `geppetto-runs/` (gitignored). Note that PuppetXR tests prove OpenXR controller/ray/UI behavior and exception-free scene loading on simulated hardware; physical Quest 3 passthrough camera streaming, 90 FPS shader rendering, and GPUCompute YOLOv9 inference still require on-device verification.

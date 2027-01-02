@@ -41,6 +41,8 @@ The combined APK bundles **all six headset samples** with an in-headset **Sample
 | Choose sample | **Left thumbstick** or point & trigger / pinch | **↑ / ↓** or **1–6** |
 | Open sample | **X** or trigger / pinch button | **Enter** |
 
+![QuestCameraKit in-headset Sample Hub running over Quest 3 passthrough](Media/SampleHub-Quest3.jpg)
+
 ## Editor Setup & Diagnostics
 
 Open **`QuestCameraKit > Setup & Diagnostics`** inside Unity for a single control panel covering:
@@ -56,9 +58,9 @@ Scenes live in [`Unity-QuestVisionKit/Assets/Samples`](Unity-QuestVisionKit/Asse
 | Sample | What it demonstrates | Scene |
 | --- | --- | --- |
 | [1. Color picker](#1-color-picker) | OpenXR depth raycast → camera pixel → live RGB/Hex HUD & swatch | `ColorPicker` |
-| [2. Object detection](#2-object-detection) | On-device YOLOv9 (Burst CPU) → stabilized 3D bounding markers | `ObjectDetection` |
+| [2. Object detection](#2-object-detection) | On-device YOLOv9 (GPUCompute backbone + fast CPU NMS) → stabilized 3D markers | `ObjectDetection` |
 | [3. Native QR tracking](#3-native-qr-tracking) | Zero-dependency QR payload & spatial bounds via Meta MRUK | `QRCodeDetection` |
-| [4. Camera shaders](#4-camera-shaders) | Dual-camera stereo gallery (Mapping, Frosted Glass, Wavy Portal) | `CameraMappingForShaders` |
+| [4. Camera shaders](#4-camera-shaders) | 90 FPS dual-camera stereo frosted glass (Vision Pro style) + Mapping & Wavy Portal gallery | `CameraMappingForShaders` |
 | [5. Image + voice AI](#5-image--voice-ai) | Spoken vision Q&A via OpenAI, Gemini, or local OpenAI-compatible LLMs | `ImageLLM` |
 | [6. WebRTC streaming](#6-webrtc-streaming) | Stream live Quest camera video to a receiving peer | `WebRTC-Quest` |
 
@@ -70,7 +72,7 @@ Aim at any real-world surface and press **A** (or **Space** in Editor) to sample
 
 ### 2. Object detection
 
-Runs the bundled YOLOv9 model with **Unity Inference Engine** on the **Burst CPU** backend by default (avoiding Quest 3 Vulkan's 128 MB compute buffer limit on 8400-box GPU NMS, with automatic `maxGraphicsBufferSize` and runtime fallback guards if switched to `GPUCompute`). Captures the camera frame and pose atomically, projects 2D detections onto camera-facing depth planes via `EnvironmentRaycastManager`, and smoothly tracks 3D markers across frames. Configure **Label Filters** on `ObjectRenderer` to focus on specific [COCO classes](Unity-QuestVisionKit/Assets/Samples/2%20ObjectDetection/Scripts/YOLOv9Labels.cs).
+Runs the bundled YOLOv9 model with **Unity Inference Engine** using a **Split-NMS GPUCompute pipeline**: the 866-layer CNN backbone executes on Quest 3's GPU (`GPUCompute`) while trailing `NonMaxSuppression` is split off at load time onto a zero-allocation, threshold-first C# pass (~0.03 ms, ~200 KB readback)—avoiding Quest 3 Vulkan's 128 MB compute buffer cap on 8400-box GPU NMS while keeping smooth **72 FPS** (`Stale=0`) and real per-detection confidence labels. Captures the camera frame and pose atomically, projects 2D detections onto camera-facing depth planes via `EnvironmentRaycastManager`, and smoothly tracks 3D markers across frames. Configure **Label Filters** on `ObjectRenderer` to focus on specific [COCO classes](Unity-QuestVisionKit/Assets/Samples/2%20ObjectDetection/Scripts/YOLOv9Labels.cs).
 
 ![Object detection with spatial markers](https://media.githubusercontent.com/media/xrdevrob/QuestCameraKit/befec3b/Media/ObjectDetection.gif)
 
@@ -84,15 +86,17 @@ See [Meta’s QR tracking guide](https://developers.meta.com/horizon/documentati
 
 ### 4. Camera shaders
 
-Streams **both left and right passthrough cameras simultaneously** and showcases all three stereo camera effects live side-by-side in one scene:
+Streams **both left and right passthrough cameras simultaneously** at a locked **90 FPS** (`Stale = 0`) on Quest 3 / 3S. Opens with a full-sized, visionOS-style **Frosted Glass** spatial panel (`1.40 m × 0.82 m`) in real stereo passthrough, and pressing **A** (or **Space** in Editor) toggles the 3-panel showcase side-by-side:
 
-1. **Stereo Camera Mapping** — tinted stereo projection aligned to the real world.
-2. **Frosted Glass** — stereo 9-tap blur with animated refraction jitter.
+1. **Optical Frosted Glass (90 FPS)** — camera-rate timestamp-gated **high-res `640×480` 2-stage separable 17-tap isotropic Gaussian** blur per eye (`DualKawaseBlur.shader`, preserving soft faded real-world outlines without downsampling blobs) paired with [`StereoPassthroughFrostedGlass.shader`](Unity-QuestVisionKit/Assets/Samples/4%20Shaders/Shaders/StereoPassthroughFrostedGlass.shader): neutral-warm frosted silica scattering, color vibrancy lift, continuous Apple squircle corners, 2-stage chamfered specular glass rim, subtle bevel refraction, and premultiplied alpha (`Blend One OneMinusSrcAlpha`) for zero passthrough bleed-through on Quest 3 Underlay Passthrough.
+2. **Stereo Camera Mapping** — tinted stereo projection aligned to the real world.
 3. **Wavy Portal** — animated radial ripple and swirl distortion.
 
-All three shaders `#include` the reusable [`StereoPassthroughCamera.hlsl`](Unity-QuestVisionKit/Assets/Samples/4%20Shaders/Shaders/StereoPassthroughCamera.hlsl) library (matching MRUK 210's vertical principal-point flip and sensor crop region) and receive live left/right feeds through global shader uniforms published by `StereoCameraMappingController`—so you can drop stereo camera materials into your own scenes without modifying `.mat` assets at runtime.
+All three shaders `#include` the reusable [`StereoPassthroughCamera.hlsl`](Unity-QuestVisionKit/Assets/Samples/4%20Shaders/Shaders/StereoPassthroughCamera.hlsl) library (matching MRUK 210's vertical principal-point flip and sensor crop region) and receive live left/right sharp and blurred feeds through global shader uniforms published by `StereoCameraMappingController`—so you can drop stereo camera materials into your own scenes without modifying `.mat` assets at runtime.
 
-![Camera shader effects](https://media.githubusercontent.com/media/xrdevrob/QuestCameraKit/befec3b/Media/ShaderSamples.gif)
+[![Apple Vision Pro style 90 FPS stereo frosted glass moving over live Quest 3 passthrough](https://github.com/xrdevrob/QuestCameraKit/releases/download/v210/frosted-glass-quest3.gif)](https://github.com/xrdevrob/QuestCameraKit/releases/download/v210/frosted-glass-quest3-1080p.mp4)
+
+*[Watch the full 1080p 90 FPS Quest 3 motion recording (MP4)](https://github.com/xrdevrob/QuestCameraKit/releases/download/v210/frosted-glass-quest3-1080p.mp4) · [Full-resolution Quest 3 screenshot](Media/FrostedGlass-Quest3.jpg)*
 
 ### 5. Image + voice AI
 
@@ -138,7 +142,7 @@ SimpleWebRTC and NativeWebSocket are pinned to Git commits. See [third-party dep
 
 ## Builds and testing
 
-See [the testing guide](docs/testing.md) for CLI builds, regression checks, scene audits, and launching individual samples directly over ADB (`--es sample <SceneName>`).
+See [the testing guide](docs/testing.md) for CLI builds, regression checks, scene audits, automated **Geppetto + PuppetXR** OpenXR interaction tests (`geppetto-tests/`), and launching individual samples directly over ADB (`--es sample <SceneName>`).
 
 Fast repository integrity and secrets check:
 
