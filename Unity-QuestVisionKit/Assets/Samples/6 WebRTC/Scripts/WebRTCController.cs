@@ -63,7 +63,7 @@ namespace QuestCameraKit.WebRTC
                 canvasRawImage.texture = _cameraTexture;
             }
 
-            var triggerStream = QuestXRInput.GetMenuDown() || QuestXRInput.GetButtonADown();
+            var triggerStream = QuestXRInput.GetPrimaryActionDown() || QuestXRInput.GetMenuDown();
 #if UNITY_EDITOR
             triggerStream |= Keyboard.current?.spaceKey.wasPressedThisFrame == true;
 #endif
